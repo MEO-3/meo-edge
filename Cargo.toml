@@ -2,6 +2,7 @@
 name = "meo-edge"
 version = "0.1.0"
 edition = "2024"
+default-run = "meo-edge"
 
 [profile.release]
 # Release binaries ship in the gateway package; symbols cost ~5 MB there.
