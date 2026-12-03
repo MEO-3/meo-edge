@@ -7,6 +7,7 @@ use crate::service::Result;
 use crate::store::{self, Filter, Store};
 
 /// The edge's devices, stored in SQLite.
+#[derive(Clone)]
 pub struct Registry {
     store: Arc<Mutex<Store>>,
 }
@@ -32,6 +33,15 @@ impl Registry {
             Ok(found.pop())
         })
         .await
+    }
+
+    /// # Errors
+    ///
+    /// Returns an error if the device cannot be read from the store.
+    pub async fn find_by_mac(&self, mac_addr: &str) -> Result<Option<Device>> {
+        let filter = Filter::match_text("mac_addr", mac_addr);
+        self.call(move |store| Ok(store.read::<Device>(&[filter])?.pop()))
+            .await
     }
 
     /// Adds or updates a device.

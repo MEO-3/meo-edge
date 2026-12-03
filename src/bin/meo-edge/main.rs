@@ -12,7 +12,7 @@ async fn main() -> Result<()> {
     Edge::builder()
         .with_http(SocketAddr::from(([0, 0, 0, 0], 3330)))
         .with_unix("/tmp/meo-edge.sock")
-        .build()
+        .build()?
         .run()
         .await
 }

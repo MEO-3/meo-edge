@@ -11,12 +11,10 @@ use crate::api;
 use crate::entity::Device;
 use crate::service::Services;
 use crate::store::Store;
+use crate::transport::mqtt;
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 pub type Result<T> = std::result::Result<T, Error>;
-
-// Devices expect the broker on the standard port.
-const MQTT_ADDR: &str = "0.0.0.0:1883";
 
 // Debug builds keep the database under the working directory, so `make run` needs no root.
 const DB_PATH: &str = if cfg!(debug_assertions) {
@@ -27,6 +25,7 @@ const DB_PATH: &str = if cfg!(debug_assertions) {
 
 /// The edge application: owns the services and runs the MQTT broker plus the configured entry points.
 pub struct Edge {
+    services: Arc<Services>,
     http_addr: Option<SocketAddr>,
     unix_path: Option<PathBuf>,
 }
@@ -51,12 +50,20 @@ impl EdgeBuilder {
         self
     }
 
-    #[must_use]
-    pub fn build(self) -> Edge {
-        Edge {
+    /// Opens the database and creates the services.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the database cannot be opened or its tables created.
+    pub fn build(self) -> Result<Edge> {
+        let store = Store::new(DB_PATH)?;
+        store.init::<Device>()?;
+        tracing::info!("database at {DB_PATH}");
+        Ok(Edge {
+            services: Arc::new(Services::new(Arc::new(Mutex::new(store)))),
             http_addr: self.http_addr,
             unix_path: self.unix_path,
-        }
+        })
     }
 }
 
@@ -66,17 +73,18 @@ impl Edge {
         EdgeBuilder::default()
     }
 
+    #[must_use]
+    pub fn services(&self) -> Arc<Services> {
+        self.services.clone()
+    }
+
     /// Runs the MQTT broker and the configured entry points until the first one stops.
     ///
     /// # Errors
     ///
-    /// Returns an error if the database cannot be opened, or the broker or an entry point fails
-    /// to bind or stops with an error.
+    /// Returns an error if the broker or an entry point fails to bind, or stops with an error.
     pub async fn run(self) -> Result<()> {
-        let store = Store::new(DB_PATH)?;
-        store.init::<Device>()?;
-        let services = Arc::new(Services::new(Arc::new(Mutex::new(store))));
-        tracing::info!("database at {DB_PATH}");
+        let services = self.services;
 
         let mut servers: JoinSet<Result<()>> = JoinSet::new();
 
@@ -85,7 +93,7 @@ impl Edge {
             .listener(
                 Builder::new()
                     .name("tcp")
-                    .laddr(MQTT_ADDR.parse()?)
+                    .laddr(SocketAddr::from(([0, 0, 0, 0], mqtt::PORT)))
                     .bind()?
                     .tcp()?,
             )
