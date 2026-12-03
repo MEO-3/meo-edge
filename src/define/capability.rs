@@ -7,6 +7,7 @@ pub enum Capability {
     Generic = 0,
     Switch = 1,
     Button = 2,
+    Trigger = 3,
 
     // Light
     Brightness = 10,
