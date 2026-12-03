@@ -3,11 +3,45 @@ use serde_repr::{Deserialize_repr, Serialize_repr};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize_repr, Deserialize_repr)]
 #[repr(u8)]
 pub enum Capability {
+    // General
     Generic = 0,
     Switch = 1,
-    Brightness = 2,
-    Hue = 3,
-    Saturation = 4,
-    Temperature = 5,
-    Humidity = 6,
+    Button = 2,
+
+    // Light
+    Brightness = 10,
+    Hue = 11,
+    Saturation = 12,
+    ColorTemp = 13,
+
+    // Climate
+    Temperature = 20,
+    Humidity = 21,
+    Pressure = 22,
+    Setpoint = 23,
+
+    // Environment
+    Illuminance = 30,
+    SoilMoisture = 31,
+    Co2 = 32,
+    Pm25 = 33,
+
+    // Presence
+    Motion = 40,
+    Contact = 41,
+
+    // Position
+    Angle = 50,
+    Speed = 51,
+    Distance = 52,
+
+    // Sound
+    Volume = 60,
+    SoundLevel = 61,
+
+    // Power
+    Battery = 70,
+    Voltage = 71,
+    Current = 72,
+    Power = 73,
 }
