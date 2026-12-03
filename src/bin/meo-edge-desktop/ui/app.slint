@@ -1,10 +1,155 @@
+import { Palette } from "std-widgets.slint";
+import { DevicePage } from "device_page.slint";
+import { EditDeviceDialog, RemoveDeviceDialog } from "device_dialogs.slint";
+import { Devices, DevicesPage } from "devices.slint";
+import { ProvisionDialog } from "provision.slint";
+import { Theme } from "theme.slint";
+
+export { CapItem, ControlGroup, ControlKind, DeviceItem, Devices } from "devices.slint";
+export { FoundDevice, Provision } from "provision.slint";
+
+component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 36px;
+    border-radius: 6px;
+    background: selected || touch.has-hover ? Theme.wash : transparent;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        Text {
+            text: root.text;
+            font-size: 14px;
+            font-weight: selected ? 600 : 400;
+            color: selected ? Theme.ink : Theme.soft;
+            vertical-alignment: center;
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "MEO Edge";
-    preferred-width: 480px;
-    preferred-height: 320px;
+    preferred-width: 1000px;
+    preferred-height: 660px;
+    min-width: 720px;
+    min-height: 520px;
+    background: Theme.ground;
+    default-font-size: 14px;
 
-    Text {
-        text: "MEO Edge";
-        font-size: 24px;
+    // The MEO palette has no dark variant; keep the standard widgets light to match it.
+    init => {
+        Palette.color-scheme = ColorScheme.light;
+    }
+
+    property <int> page: 0;
+    property <bool> adding-device: false;
+    property <bool> editing-device: false;
+    property <bool> removing-device: false;
+
+    HorizontalLayout {
+        width: root.width;
+        height: root.height;
+
+        Rectangle {
+            width: 200px;
+            background: Theme.ground;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 2px;
+                alignment: start;
+
+                Image {
+                    source: @image-url("meo-logo.png");
+                    height: 32px;
+                    image-fit: contain;
+                    horizontal-alignment: left;
+                }
+
+                Rectangle {
+                    height: 20px;
+                }
+
+                NavItem {
+                    text: "Devices";
+                    selected: page == 0;
+                    clicked => {
+                        page = 0;
+                        Devices.has-current = false;
+                    }
+                }
+            }
+
+            Rectangle {
+                x: parent.width - 1px;
+                width: 1px;
+                background: Theme.line;
+            }
+        }
+
+        if page == 0 && !Devices.has-current: DevicesPage {
+            add-device => {
+                root.adding-device = true;
+            }
+        }
+
+        if page == 0 && Devices.has-current: DevicePage {
+            device: Devices.current;
+            back => {
+                Devices.has-current = false;
+            }
+            edit => {
+                root.editing-device = true;
+            }
+        }
+    }
+
+    if editing-device: EditDeviceDialog {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        device: Devices.current;
+        closed => {
+            root.editing-device = false;
+        }
+        remove => {
+            root.editing-device = false;
+            root.removing-device = true;
+        }
+    }
+
+    if removing-device: RemoveDeviceDialog {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        device: Devices.current;
+        closed => {
+            root.removing-device = false;
+        }
+        removed => {
+            root.removing-device = false;
+            Devices.has-current = false;
+        }
+    }
+
+    if adding-device: ProvisionDialog {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        closed => {
+            root.adding-device = false;
+        }
     }
 }

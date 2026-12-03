@@ -1,0 +1,158 @@
+import { ScrollView } from "std-widgets.slint";
+import { ActionButton, ButtonKind, Theme } from "theme.slint";
+
+// How a control group is drawn in the control tab.
+export enum ControlKind { toggle, trigger, slider, hue, color-temp, angle, stepper }
+
+// One capability, as listed or read out.
+export struct CapItem {
+    label: string,
+    icon: image,
+    unit: string,
+}
+
+// Every capability of one writable type, drawn as one card with a row per instance.
+export struct ControlGroup {
+    label: string,
+    icon: image,
+    kind: ControlKind,
+    min: int,
+    max: int,
+    unit: string,
+    count: int,
+}
+
+export struct DeviceItem {
+    id: string,
+    name: string,
+    model: string,
+    mac: string,
+    firmware: string,
+    desc: string,
+    caps: [CapItem],
+    readings: [CapItem],
+    // Control groups split into two columns of about equal height.
+    left-controls: [ControlGroup],
+    right-controls: [ControlGroup],
+}
+
+export global Devices {
+    in property <[DeviceItem]> items;
+    in property <string> error;
+    // The device whose page is open, kept up to date when the list reloads.
+    in-out property <DeviceItem> current;
+    in-out property <bool> has-current;
+    callback refresh();
+    callback update(id: string, name: string, desc: string);
+    callback remove(id: string);
+}
+
+component DeviceCard inherits Rectangle {
+    in property <DeviceItem> device;
+    callback clicked();
+
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: touch.has-hover ? Theme.wash : Theme.ground;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 4px;
+        alignment: start;
+
+        Text {
+            text: device.name;
+            font-size: 17px;
+            font-weight: 600;
+            color: Theme.ink;
+            overflow: elide;
+        }
+
+        Text {
+            text: device.caps.length == 1 ? "1 capability" : "\{device.caps.length} capabilities";
+            font-size: 13px;
+            color: Theme.soft;
+        }
+    }
+}
+
+export component DevicesPage inherits VerticalLayout {
+    callback add-device();
+
+    padding: 32px;
+    spacing: 24px;
+
+    HorizontalLayout {
+        Text {
+            text: "Devices";
+            font-size: 32px;
+            font-weight: 700;
+            color: Theme.ink;
+            vertical-alignment: center;
+        }
+
+        Rectangle { }
+
+        ActionButton {
+            text: "Add device";
+            kind: ButtonKind.primary;
+            clicked => {
+                root.add-device();
+            }
+        }
+    }
+
+    if Devices.error != "": Text {
+        text: Devices.error;
+        color: Theme.danger;
+        wrap: word-wrap;
+    }
+
+    if Devices.items.length == 0: VerticalLayout {
+        spacing: 6px;
+        alignment: start;
+        vertical-stretch: 1;
+        Text {
+            text: "No devices yet";
+            font-size: 17px;
+            font-weight: 600;
+            color: Theme.ink;
+        }
+
+        Text {
+            text: "Add a device to set it up over Bluetooth.";
+            color: Theme.soft;
+        }
+    }
+
+    // Cards flow left to right in as many columns as fit.
+    if Devices.items.length > 0: ScrollView {
+        property <length> gap: 12px;
+        property <length> card-height: 88px;
+        property <int> columns: max(1, floor((self.visible-width + gap) / (220px + gap)));
+        property <length> card-width: (self.visible-width - gap * (columns - 1)) / columns;
+
+        content-width: self.visible-width;
+        content-height: ceil(Devices.items.length / columns) * (card-height + gap);
+
+        for device[i] in Devices.items: DeviceCard {
+            device: device;
+            x: mod(i, columns) * (card-width + gap);
+            y: floor(i / columns) * (card-height + gap);
+            width: card-width;
+            height: card-height;
+            clicked => {
+                Devices.current = device;
+                Devices.has-current = true;
+            }
+        }
+    }
+}

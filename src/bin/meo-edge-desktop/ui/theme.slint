@@ -1,0 +1,112 @@
+// MEO colours, matching meo-cloud's web app. The logo colours carry meaning only:
+// blue = focus, green = online, orange = error.
+export global Theme {
+    out property <color> ground: #ffffff;
+    out property <color> ink: #111111;
+    out property <color> soft: #5c5c5c;
+    out property <color> line: #e6e6e6;
+    out property <color> wash: #f7f7f7;
+    out property <color> danger: #b8401a;
+    out property <color> meo-orange: #f15b2a;
+}
+
+export enum ButtonKind { plain, primary, danger }
+
+export component ActionButton inherits Rectangle {
+    in property <string> text;
+    in property <ButtonKind> kind: ButtonKind.plain;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    property <color> fill: kind == ButtonKind.primary ? Theme.ink : kind == ButtonKind.danger ? Theme.danger : Theme.wash;
+
+    height: 38px;
+    border-radius: 8px;
+    opacity: enabled ? 1 : 0.4;
+    // A plain button keeps a thin edge so it reads as a button, not as bold text.
+    border-width: kind == ButtonKind.plain ? 1px : 0;
+    border-color: Theme.line;
+    background: kind == ButtonKind.plain ? (touch.pressed ? Theme.line : touch.has-hover ? Theme.wash : Theme.ground) : touch.pressed ? fill.brighter(0.25) : touch.has-hover ? fill.brighter(0.15) : fill;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Text {
+            text: root.text;
+            font-size: 14px;
+            font-weight: 600;
+            color: kind == ButtonKind.plain ? Theme.ink : #ffffff;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Square button showing one icon, recoloured to the ink colour.
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    callback clicked();
+
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    background: touch.pressed ? Theme.line : touch.has-hover ? Theme.wash : transparent;
+
+    Image {
+        source: root.icon;
+        colorize: Theme.ink;
+        width: 18px;
+        height: 18px;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Dims the window and centres a panel holding the children.
+export component Modal inherits Rectangle {
+    in property <length> panel-width: 480px;
+    in property <length> panel-height: 440px;
+    // Whether a click outside the panel closes it.
+    in property <bool> dismissable: false;
+    callback dismissed();
+
+    background: #11111166;
+
+    // Swallows clicks so the page behind can't be used.
+    TouchArea {
+        clicked => {
+            if root.dismissable {
+                root.dismissed();
+            }
+        }
+    }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.panel-width;
+        height: root.panel-height;
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: Theme.line;
+        background: Theme.ground;
+
+        // Keeps clicks on the panel from reaching the backdrop.
+        TouchArea { }
+
+        @children
+    }
+}

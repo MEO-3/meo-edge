@@ -1,0 +1,172 @@
+import { LineEdit } from "std-widgets.slint";
+import { ActionButton, ButtonKind, Modal, Theme } from "theme.slint";
+import { DeviceItem, Devices } from "devices.slint";
+
+// Red text button for the destructive action, kept quieter than the dialog's own buttons.
+component DangerLink inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+
+    height: 38px;
+    width: label.preferred-width + 24px;
+    border-radius: 8px;
+    background: touch.has-hover ? Theme.wash : transparent;
+
+    label := Text {
+        text: root.text;
+        font-weight: 600;
+        color: Theme.danger;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component EditDeviceDialog inherits Modal {
+    in property <DeviceItem> device;
+    callback closed();
+    callback remove();
+
+    property <string> name: device.name;
+    property <string> desc: device.desc;
+
+    panel-width: 420px;
+    panel-height: 320px;
+    dismissable: true;
+    dismissed => {
+        root.closed();
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+
+        Text {
+            text: "Edit device";
+            font-size: 22px;
+            font-weight: 700;
+            color: Theme.ink;
+        }
+
+        VerticalLayout {
+            spacing: 6px;
+            Text {
+                text: "Name";
+                font-size: 13px;
+                color: Theme.soft;
+            }
+
+            LineEdit {
+                placeholder-text: device.model;
+                text <=> root.name;
+            }
+        }
+
+        VerticalLayout {
+            spacing: 6px;
+            Text {
+                text: "Description";
+                font-size: 13px;
+                color: Theme.soft;
+            }
+
+            LineEdit {
+                text <=> root.desc;
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            DangerLink {
+                text: "Remove device";
+                clicked => {
+                    root.remove();
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            ActionButton {
+                text: "Cancel";
+                clicked => {
+                    root.closed();
+                }
+            }
+
+            ActionButton {
+                text: "Save";
+                kind: ButtonKind.primary;
+                clicked => {
+                    Devices.update(device.id, root.name, root.desc);
+                    root.closed();
+                }
+            }
+        }
+    }
+}
+
+export component RemoveDeviceDialog inherits Modal {
+    in property <DeviceItem> device;
+    callback closed();
+    callback removed();
+
+    panel-width: 400px;
+    panel-height: 200px;
+    dismissable: true;
+    dismissed => {
+        root.closed();
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 8px;
+
+        Text {
+            text: "Remove \{device.name}?";
+            font-size: 22px;
+            font-weight: 700;
+            color: Theme.ink;
+            wrap: word-wrap;
+        }
+
+        Text {
+            text: "It's removed from this edge. You can add it again later.";
+            color: Theme.soft;
+            wrap: word-wrap;
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+            ActionButton {
+                text: "Cancel";
+                clicked => {
+                    root.closed();
+                }
+            }
+
+            ActionButton {
+                text: "Remove";
+                kind: ButtonKind.danger;
+                clicked => {
+                    Devices.remove(device.id);
+                    root.removed();
+                }
+            }
+        }
+    }
+}

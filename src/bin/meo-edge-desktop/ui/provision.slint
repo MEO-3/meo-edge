@@ -1,0 +1,187 @@
+import { LineEdit, ListView, Spinner } from "std-widgets.slint";
+import { ActionButton, ButtonKind, Modal, Theme } from "theme.slint";
+
+export struct FoundDevice {
+    name: string,
+    address: string,
+}
+
+export global Provision {
+    in property <[FoundDevice]> found;
+    in property <bool> scanning;
+    in property <bool> running;
+    // 0 connecting, 1 reading device, 2 joining Wi-Fi, 3 done
+    in property <int> step;
+    in property <string> error;
+    callback scan();
+    callback provision(address: string, ssid: string, password: string);
+}
+
+// Walks through setting up one device: pick it, give it Wi-Fi, wait for setup.
+export component ProvisionDialog inherits Modal {
+    callback closed();
+
+    // 0 pick device, 1 Wi-Fi, 2 setup
+    property <int> page: 0;
+    property <int> selected: -1;
+    property <string> ssid;
+    property <string> password;
+    property <string> device-name: selected >= 0 && selected < Provision.found.length ? Provision.found[selected].name : "Device";
+    property <bool> done: page == 2 && Provision.step == 3 && !Provision.running;
+    property <bool> failed: page == 2 && Provision.error != "" && !Provision.running;
+
+    panel-width: 440px;
+    panel-height: 380px;
+    dismissable: !Provision.running;
+    dismissed => {
+        root.closed();
+    }
+
+    init => {
+        Provision.scan();
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+
+        HorizontalLayout {
+            spacing: 6px;
+            height: 4px;
+            for segment[i] in 3: Rectangle {
+                border-radius: 2px;
+                background: i <= root.page ? Theme.ink : Theme.line;
+            }
+        }
+
+        Text {
+            text: page == 0 ? "Find your device" : page == 1 ? "Connect \{device-name} to Wi-Fi" : done ? "\{device-name} is ready" : failed ? "Setup didn't finish" : "Setting up \{device-name}";
+            font-size: 22px;
+            font-weight: 700;
+            color: Theme.ink;
+            wrap: word-wrap;
+        }
+
+        if page == 0: VerticalLayout {
+            vertical-stretch: 1;
+
+            if Provision.found.length == 0: HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                vertical-stretch: 1;
+                if Provision.scanning: Spinner {
+                    indeterminate: true;
+                    width: 20px;
+                    height: 20px;
+                }
+                Text {
+                    text: Provision.scanning ? "Searching nearby" : Provision.error != "" ? Provision.error : "No devices found";
+                    color: Provision.error != "" ? Theme.danger : Theme.soft;
+                    wrap: word-wrap;
+                }
+            }
+
+            if Provision.found.length > 0: ListView {
+                for device[i] in Provision.found: Rectangle {
+                    height: 48px;
+                    border-radius: 8px;
+                    background: touch.has-hover ? Theme.wash : transparent;
+
+                    touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.selected = i;
+                            root.page = 1;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        Text {
+                            text: device.name;
+                            font-size: 15px;
+                            color: Theme.ink;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        if page == 1: VerticalLayout {
+            spacing: 10px;
+            alignment: start;
+            vertical-stretch: 1;
+
+            LineEdit {
+                placeholder-text: "Network name";
+                text <=> root.ssid;
+            }
+
+            LineEdit {
+                placeholder-text: "Password";
+                input-type: InputType.password;
+                text <=> root.password;
+            }
+        }
+
+        if page == 2: HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            vertical-stretch: 1;
+
+            if Provision.running: Spinner {
+                indeterminate: true;
+                width: 20px;
+                height: 20px;
+            }
+            Text {
+                text: Provision.running ? (Provision.step == 0 ? "Connecting" : Provision.step == 1 ? "Reading device" : "Joining Wi-Fi") : failed ? Provision.error : "";
+                color: failed ? Theme.danger : Theme.soft;
+                wrap: word-wrap;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+
+            if page == 0 && !Provision.scanning: ActionButton {
+                text: "Search again";
+                clicked => {
+                    Provision.scan();
+                }
+            }
+            if page == 1: ActionButton {
+                text: "Back";
+                clicked => {
+                    root.page = 0;
+                }
+            }
+            if page == 1: ActionButton {
+                text: "Connect";
+                kind: ButtonKind.primary;
+                enabled: root.ssid != "";
+                clicked => {
+                    root.page = 2;
+                    Provision.provision(Provision.found[root.selected].address, root.ssid, root.password);
+                }
+            }
+            if root.failed: ActionButton {
+                text: "Try again";
+                kind: ButtonKind.primary;
+                clicked => {
+                    root.page = 1;
+                }
+            }
+            if root.done: ActionButton {
+                text: "Done";
+                kind: ButtonKind.primary;
+                clicked => {
+                    root.closed();
+                }
+            }
+        }
+    }
+}
