@@ -8,6 +8,13 @@ default-run = "meo-edge"
 # Release binaries ship in the gateway package; symbols cost ~5 MB there.
 strip = "symbols"
 
+[features]
+desktop = ["dep:slint", "dep:slint-build"]
+
+[[bin]]
+name = "meo-edge-desktop"
+required-features = ["desktop"]
+
 [dependencies]
 tokio = { version = "1", features = ["full"] }
 axum = "0.8"
@@ -23,6 +30,10 @@ serde_repr = "0.1.21"
 uuid = { version = "1.29.3", features = ["serde"] }
 rstore = { git = "https://github.com/lgthevinh/basekit", tag = "rstore-v0.2.0" }
 rusqlite = "0.39"
+slint = { version = "1.19", optional = true }
+
+[build-dependencies]
+slint-build = { version = "1.19", optional = true }
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }
