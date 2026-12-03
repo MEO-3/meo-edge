@@ -30,7 +30,6 @@
 
 | Attribute | Required | Meaning                                                                         |
 |-----------|----------|---------------------------------------------------------------------------------|
-| `idx`     | yes      | Wire index of the capability; its position in the device's `caps` list          |
 | `type`    | yes      | What the capability is; see [Capability type](#capability-type)                 |
 | `name`    | yes      | Unified namespace name of the capability; free-form, unique within the device   |
 | `value`   | yes      | Current value of the capability; signed 16-bit integer (`-32768` to `32767`)    |
