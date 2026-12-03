@@ -26,7 +26,7 @@ A single Rust crate (edition 2024, tokio). Library code lives under `src/lib.rs`
 Dependencies point one way: `bin → app → api → service → transport`. `api` never imports `app`;
 `transport` never imports `service` or `entity`.
 
-Everything is hardcoded for now (HTTP `0.0.0.0:7070`, Unix socket `/tmp/meo-edge.sock`, MQTT
+Everything is hardcoded for now (HTTP `0.0.0.0:3330`, Unix socket `/tmp/meo-edge.sock`, MQTT
 `0.0.0.0:1883`, log level `INFO`); there are no environment variables or config file.
 
 ## Build and test

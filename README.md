@@ -18,7 +18,7 @@ computing, and service management, not intended for commercial use.*
 
 ```bash
 make build   # host build
-make run     # HTTP :7070, Unix socket /tmp/meo-edge.sock, MQTT :1883
+make run     # HTTP :3330, Unix socket /tmp/meo-edge.sock, MQTT :1883
 make test
 make build-arm64   # release binary for the gateway, via `cross`
 ```
