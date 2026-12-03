@@ -65,46 +65,61 @@ export component ProvisionDialog inherits Modal {
         if page == 0: VerticalLayout {
             vertical-stretch: 1;
 
-            if Provision.found.length == 0: HorizontalLayout {
-                spacing: 12px;
-                alignment: start;
-                vertical-stretch: 1;
-                if Provision.scanning: Spinner {
-                    indeterminate: true;
-                    width: 20px;
-                    height: 20px;
-                }
-                Text {
-                    text: Provision.scanning ? "Searching nearby" : Provision.error != "" ? Provision.error : "No devices found";
-                    color: Provision.error != "" ? Theme.danger : Theme.soft;
-                    wrap: word-wrap;
+            if Provision.found.length > 0: ListView {
+                // The extra 8px below each row keeps the bordered rows apart.
+                for device[i] in Provision.found: Rectangle {
+                    height: 56px;
+
+                    Rectangle {
+                        y: 0;
+                        height: 48px;
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        background: touch.has-hover ? Theme.wash : transparent;
+
+                        touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.selected = i;
+                                root.page = 1;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            Text {
+                                text: device.name;
+                                font-size: 15px;
+                                color: Theme.ink;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
                 }
             }
 
-            if Provision.found.length > 0: ListView {
-                for device[i] in Provision.found: Rectangle {
-                    height: 48px;
-                    border-radius: 8px;
-                    background: touch.has-hover ? Theme.wash : transparent;
+            if Provision.found.length == 0: VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                spacing: 12px;
 
-                    touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            root.selected = i;
-                            root.page = 1;
-                        }
+                if Provision.scanning: HorizontalLayout {
+                    vertical-stretch: 0;
+                    alignment: center;
+                    Spinner {
+                        indeterminate: true;
+                        width: 40px;
+                        height: 40px;
                     }
-
-                    HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        Text {
-                            text: device.name;
-                            font-size: 15px;
-                            color: Theme.ink;
-                            vertical-alignment: center;
-                        }
-                    }
+                }
+                Text {
+                    vertical-stretch: 0;
+                    text: Provision.scanning ? "Searching nearby" : Provision.error != "" ? Provision.error : "No devices found";
+                    color: !Provision.scanning && Provision.error != "" ? Theme.danger : Theme.soft;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
                 }
             }
         }
@@ -126,40 +141,69 @@ export component ProvisionDialog inherits Modal {
             }
         }
 
-        if page == 2: HorizontalLayout {
-            spacing: 12px;
-            alignment: start;
+        // Setup status, centred between the title and the bottom row.
+        if page == 2: VerticalLayout {
             vertical-stretch: 1;
+            alignment: center;
+            spacing: 12px;
 
-            if Provision.running: Spinner {
-                indeterminate: true;
-                width: 20px;
-                height: 20px;
+            if Provision.running: HorizontalLayout {
+                vertical-stretch: 0;
+                alignment: center;
+                Spinner {
+                    indeterminate: true;
+                    width: 40px;
+                    height: 40px;
+                }
             }
             Text {
+                vertical-stretch: 0;
                 text: Provision.running ? (Provision.step == 0 ? "Connecting" : Provision.step == 1 ? "Reading device" : "Joining Wi-Fi") : failed ? Provision.error : "";
                 color: failed ? Theme.danger : Theme.soft;
+                horizontal-alignment: center;
                 wrap: word-wrap;
             }
         }
 
+        // Buttons share the dialog's width equally. No stretch: while setup runs the row is empty,
+        // and an empty layout would otherwise take half the free space.
         HorizontalLayout {
+            vertical-stretch: 0;
             spacing: 8px;
-            alignment: end;
 
+            // Fills the bottom row while setup runs and there are no buttons.
+            if page == 2 && Provision.running: Text {
+                horizontal-stretch: 1;
+                text: "Keep the device powered and nearby.\nJoining Wi-Fi can take up to 30 seconds.";
+                font-size: 13px;
+                color: Theme.soft;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
+            if page == 0: ActionButton {
+                horizontal-stretch: 1;
+                text: "Cancel";
+                clicked => {
+                    root.closed();
+                }
+            }
             if page == 0 && !Provision.scanning: ActionButton {
+                horizontal-stretch: 1;
                 text: "Search again";
                 clicked => {
                     Provision.scan();
                 }
             }
             if page == 1: ActionButton {
+                horizontal-stretch: 1;
                 text: "Back";
                 clicked => {
                     root.page = 0;
                 }
             }
             if page == 1: ActionButton {
+                horizontal-stretch: 1;
                 text: "Connect";
                 kind: ButtonKind.primary;
                 enabled: root.ssid != "";
@@ -169,6 +213,7 @@ export component ProvisionDialog inherits Modal {
                 }
             }
             if root.failed: ActionButton {
+                horizontal-stretch: 1;
                 text: "Try again";
                 kind: ButtonKind.primary;
                 clicked => {
@@ -176,6 +221,7 @@ export component ProvisionDialog inherits Modal {
                 }
             }
             if root.done: ActionButton {
+                horizontal-stretch: 1;
                 text: "Done";
                 kind: ButtonKind.primary;
                 clicked => {
