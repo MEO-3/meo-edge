@@ -12,8 +12,8 @@ use tokio::task::JoinHandle;
 
 use crate::transport::ble::error::Result;
 use crate::transport::ble::types::{
-    AdapterStatus, BleDevice, DeviceParams, GattParams, GattValue, GattWriteParams,
-    ScanStartParams, decode_value, encode_value,
+    AdapterStatus, BleDevice, DeviceParams, GattParams, GattValue, GattWriteParams, ScanParams,
+    decode_value, encode_value,
 };
 use tracing::{debug, info, warn};
 
@@ -64,7 +64,7 @@ impl Central {
     /// # Errors
     ///
     /// Returns an error if there is no adapter or `BlueZ` rejects the change.
-    pub async fn adapter_power(&self, enabled: bool) -> Result<AdapterStatus> {
+    pub async fn set_powered(&self, enabled: bool) -> Result<AdapterStatus> {
         let adapter = self.adapter().await?;
         info!("setting adapter {} powered={enabled}", adapter.name());
         adapter.set_powered(enabled).await?;
@@ -77,7 +77,7 @@ impl Central {
     ///
     /// Returns an error if `service_uuid` is not a valid UUID, there is no adapter, or discovery
     /// fails.
-    pub async fn scan_start(&self, params: ScanStartParams) -> Result<Vec<BleDevice>> {
+    pub async fn start_scan(&self, params: ScanParams) -> Result<Vec<BleDevice>> {
         let timeout = Duration::from_millis(params.timeout_ms.unwrap_or(8_000));
         let name_prefix = params.name_prefix;
         let service_uuid = match params.service_uuid.as_deref() {
@@ -139,7 +139,7 @@ impl Central {
     /// # Errors
     ///
     /// Returns an error if there is no adapter or a `BlueZ` query fails.
-    pub async fn device_list(&self) -> Result<Vec<BleDevice>> {
+    pub async fn devices(&self) -> Result<Vec<BleDevice>> {
         let adapter = self.adapter().await?;
         let addresses = adapter.device_addresses().await?;
         let mut devices = Vec::with_capacity(addresses.len());
@@ -160,7 +160,7 @@ impl Central {
     ///
     /// Returns an error if the address is invalid, every connect attempt fails, or the services
     /// do not resolve in time.
-    pub async fn device_connect(&self, params: DeviceParams) -> Result<BleDevice> {
+    pub async fn connect(&self, params: DeviceParams) -> Result<BleDevice> {
         let adapter = self.adapter().await?;
         let device = Self::device(&adapter, &params.address)?;
 
@@ -185,7 +185,7 @@ impl Central {
     /// # Errors
     ///
     /// Returns an error if there is no adapter, the address is invalid, or the disconnect fails.
-    pub async fn device_disconnect(&self, params: DeviceParams) -> Result<()> {
+    pub async fn disconnect(&self, params: DeviceParams) -> Result<()> {
         self.drop_subscriptions(&params.address);
 
         let adapter = self.adapter().await?;
@@ -203,7 +203,7 @@ impl Central {
     ///
     /// Returns an error if the device, service or characteristic is not found, the read fails,
     /// or the encoding is not supported.
-    pub async fn gatt_read(&self, params: GattParams) -> Result<GattValue> {
+    pub async fn read(&self, params: GattParams) -> Result<GattValue> {
         let adapter = self.adapter().await?;
         let device = Self::device(&adapter, &params.address)?;
         let characteristic = self
@@ -233,7 +233,7 @@ impl Central {
     ///
     /// Returns an error if the device, service or characteristic is not found, the value does
     /// not decode, or the write fails.
-    pub async fn gatt_write(&self, params: GattWriteParams) -> Result<()> {
+    pub async fn write(&self, params: GattWriteParams) -> Result<()> {
         let adapter = self.adapter().await?;
         let device = Self::device(&adapter, &params.address)?;
         let characteristic = self
@@ -261,7 +261,7 @@ impl Central {
     /// # Panics
     ///
     /// Panics if the subscriptions lock is poisoned.
-    pub async fn gatt_subscribe(&self, params: GattParams) -> Result<()> {
+    pub async fn subscribe(&self, params: GattParams) -> Result<()> {
         let adapter = self.adapter().await?;
         let device = Self::device(&adapter, &params.address)?;
         let characteristic = self
@@ -328,7 +328,7 @@ impl Central {
     /// # Panics
     ///
     /// Panics if the subscriptions lock is poisoned.
-    pub fn gatt_unsubscribe(&self, params: &GattParams) -> Result<()> {
+    pub fn unsubscribe(&self, params: &GattParams) -> Result<()> {
         let key = (params.address.clone(), params.characteristic_uuid.clone());
         let removed = self
             .subscriptions

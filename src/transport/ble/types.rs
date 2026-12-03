@@ -23,13 +23,13 @@ pub struct BleDevice {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ScanStartParams {
+pub struct ScanParams {
     pub timeout_ms: Option<u64>,
     pub name_prefix: Option<String>,
     pub service_uuid: Option<String>,
 }
 
-impl Default for ScanStartParams {
+impl Default for ScanParams {
     fn default() -> Self {
         Self {
             timeout_ms: Some(8_000),
