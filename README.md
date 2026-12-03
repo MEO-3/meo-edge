@@ -27,6 +27,5 @@ Host builds need the libdbus development package (`dbus-devel` / `libdbus-1-dev`
 
 ## Docs
 
-- [docs/specs/specs__dev_attr.md](docs/specs/specs__dev_attr.md) — device and capability
-  attributes, edge-to-cloud topics
+- [MEO specs](https://github.com/MEO-3/meo/tree/main/docs/specs) — device, capability and MQTT specs (in the `meo` repo)
 - [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) — project layout, conventions, build details

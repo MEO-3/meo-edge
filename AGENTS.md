@@ -14,7 +14,7 @@ the gateway plus the services on it. Single Rust crate (edition 2024, tokio): li
 - `define` — shared enums.
 - `store` — persistence.
 
-Dependencies point one way: `app → api → service → transport`. Wire formats live in `docs/specs/`.
+Dependencies point one way: `app → api → service → transport`. Wire formats live in the `meo` repo, `docs/specs/`.
 
 ## Commands
 
