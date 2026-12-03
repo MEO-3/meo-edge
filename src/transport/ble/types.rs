@@ -78,6 +78,11 @@ pub struct GattValue {
 pub const ENCODING_UTF8: &str = "utf8";
 pub const ENCODING_BASE64: &str = "base64";
 
+/// Encodes bytes as `(encoding, value)`: lossy UTF-8 by default, or base64.
+///
+/// # Errors
+///
+/// Returns an error if `encoding` is not supported.
 pub fn encode_value(bytes: &[u8], encoding: Option<&str>) -> Result<(String, String), String> {
     match encoding.unwrap_or(ENCODING_UTF8) {
         ENCODING_UTF8 => Ok((
@@ -92,6 +97,11 @@ pub fn encode_value(bytes: &[u8], encoding: Option<&str>) -> Result<(String, Str
     }
 }
 
+/// Decodes a UTF-8 (default) or base64 value to bytes.
+///
+/// # Errors
+///
+/// Returns an error if `encoding` is not supported or the value is not valid base64.
 pub fn decode_value(value: &str, encoding: Option<&str>) -> Result<Vec<u8>, String> {
     match encoding.unwrap_or(ENCODING_UTF8) {
         ENCODING_UTF8 => Ok(value.as_bytes().to_vec()),

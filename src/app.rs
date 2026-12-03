@@ -31,16 +31,19 @@ pub struct EdgeBuilder {
 }
 
 impl EdgeBuilder {
+    #[must_use]
     pub fn with_http(mut self, addr: SocketAddr) -> Self {
         self.http_addr = Some(addr);
         self
     }
 
+    #[must_use]
     pub fn with_unix(mut self, path: impl Into<PathBuf>) -> Self {
         self.unix_path = Some(path.into());
         self
     }
 
+    #[must_use]
     pub fn build(self) -> Edge {
         Edge {
             services: Arc::new(Services {}),
@@ -51,10 +54,16 @@ impl EdgeBuilder {
 }
 
 impl Edge {
+    #[must_use]
     pub fn builder() -> EdgeBuilder {
         EdgeBuilder::default()
     }
 
+    /// Runs the MQTT broker and the configured entry points until the first one stops.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the broker or an entry point fails to bind, or stops with an error.
     pub async fn run(self) -> Result<()> {
         let mut servers: JoinSet<Result<()>> = JoinSet::new();
 

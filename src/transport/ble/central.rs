@@ -29,6 +29,7 @@ pub struct Central {
 }
 
 impl Central {
+    #[must_use]
     pub fn new(events: UnboundedSender<GattValue>) -> Self {
         Self {
             events,
@@ -36,19 +37,21 @@ impl Central {
         }
     }
 
+    /// Returns the default adapter's status; `available` is false when there is none.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the `BlueZ` session or an adapter query fails.
     pub async fn adapter_status(&self) -> Result<AdapterStatus> {
         let session = Session::new().await?;
-        let adapter = match self.default_adapter_if_available(&session).await? {
-            Some(adapter) => adapter,
-            None => {
-                warn!("no BLE adapter available");
-                return Ok(AdapterStatus {
-                    available: false,
-                    name: None,
-                    powered: false,
-                    discovering: false,
-                });
-            }
+        let Some(adapter) = self.default_adapter_if_available(&session).await? else {
+            warn!("no BLE adapter available");
+            return Ok(AdapterStatus {
+                available: false,
+                name: None,
+                powered: false,
+                discovering: false,
+            });
         };
 
         let status = self.adapter_status_from_adapter(&adapter).await?;
@@ -56,6 +59,11 @@ impl Central {
         Ok(status)
     }
 
+    /// Powers the default adapter on or off and returns its status.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if there is no adapter or `BlueZ` rejects the change.
     pub async fn adapter_power(&self, enabled: bool) -> Result<AdapterStatus> {
         let adapter = self.adapter().await?;
         info!("setting adapter {} powered={enabled}", adapter.name());
@@ -63,6 +71,12 @@ impl Central {
         self.adapter_status_from_adapter(&adapter).await
     }
 
+    /// Scans for LE devices until the timeout, filtered by name prefix and service UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `service_uuid` is not a valid UUID, there is no adapter, or discovery
+    /// fails.
     pub async fn scan_start(&self, params: ScanStartParams) -> Result<Vec<BleDevice>> {
         let timeout = Duration::from_millis(params.timeout_ms.unwrap_or(8_000));
         let name_prefix = params.name_prefix;
@@ -111,8 +125,7 @@ impl Central {
                     }
                 }
                 Ok(Some(_)) => {}
-                Ok(None) => break,
-                Err(_) => break,
+                Ok(None) | Err(_) => break,
             }
         }
 
@@ -121,6 +134,11 @@ impl Central {
         Ok(devices)
     }
 
+    /// Lists the devices `BlueZ` knows about.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if there is no adapter or a `BlueZ` query fails.
     pub async fn device_list(&self) -> Result<Vec<BleDevice>> {
         let adapter = self.adapter().await?;
         let addresses = adapter.device_addresses().await?;
@@ -136,9 +154,15 @@ impl Central {
         Ok(devices)
     }
 
+    /// Connects to a device, retrying, and waits for its GATT services to resolve.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the address is invalid, every connect attempt fails, or the services
+    /// do not resolve in time.
     pub async fn device_connect(&self, params: DeviceParams) -> Result<BleDevice> {
         let adapter = self.adapter().await?;
-        let device = self.device(&adapter, &params.address)?;
+        let device = Self::device(&adapter, &params.address)?;
 
         if device.is_connected().await? {
             debug!("already connected address={}", params.address);
@@ -156,11 +180,16 @@ impl Central {
         }
     }
 
+    /// Drops the device's subscriptions and disconnects it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if there is no adapter, the address is invalid, or the disconnect fails.
     pub async fn device_disconnect(&self, params: DeviceParams) -> Result<()> {
         self.drop_subscriptions(&params.address);
 
         let adapter = self.adapter().await?;
-        let device = self.device(&adapter, &params.address)?;
+        let device = Self::device(&adapter, &params.address)?;
         if device.is_connected().await? {
             device.disconnect().await?;
         }
@@ -168,9 +197,15 @@ impl Central {
         Ok(())
     }
 
+    /// Reads a characteristic, encoded per `params.encoding`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the device, service or characteristic is not found, the read fails,
+    /// or the encoding is not supported.
     pub async fn gatt_read(&self, params: GattParams) -> Result<GattValue> {
         let adapter = self.adapter().await?;
-        let device = self.device(&adapter, &params.address)?;
+        let device = Self::device(&adapter, &params.address)?;
         let characteristic = self
             .find_characteristic(&device, &params.service_uuid, &params.characteristic_uuid)
             .await?;
@@ -192,9 +227,15 @@ impl Central {
         })
     }
 
+    /// Writes a value, decoded per `params.encoding`, to a characteristic.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the device, service or characteristic is not found, the value does
+    /// not decode, or the write fails.
     pub async fn gatt_write(&self, params: GattWriteParams) -> Result<()> {
         let adapter = self.adapter().await?;
-        let device = self.device(&adapter, &params.address)?;
+        let device = Self::device(&adapter, &params.address)?;
         let characteristic = self
             .find_characteristic(&device, &params.service_uuid, &params.characteristic_uuid)
             .await?;
@@ -210,9 +251,19 @@ impl Central {
         Ok(())
     }
 
+    /// Forwards a characteristic's notifications to the events channel, replacing any existing
+    /// subscription to it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the device, service or characteristic is not found, or notify fails.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the subscriptions lock is poisoned.
     pub async fn gatt_subscribe(&self, params: GattParams) -> Result<()> {
         let adapter = self.adapter().await?;
-        let device = self.device(&adapter, &params.address)?;
+        let device = Self::device(&adapter, &params.address)?;
         let characteristic = self
             .find_characteristic(&device, &params.service_uuid, &params.characteristic_uuid)
             .await?;
@@ -268,7 +319,16 @@ impl Central {
         Ok(())
     }
 
-    pub async fn gatt_unsubscribe(&self, params: GattParams) -> Result<()> {
+    /// Stops forwarding a characteristic's notifications.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if there is no subscription to the characteristic.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the subscriptions lock is poisoned.
+    pub fn gatt_unsubscribe(&self, params: &GattParams) -> Result<()> {
         let key = (params.address.clone(), params.characteristic_uuid.clone());
         let removed = self
             .subscriptions
@@ -297,7 +357,7 @@ impl Central {
         Ok(session.default_adapter().await?)
     }
 
-    fn device(&self, adapter: &Adapter, address: &str) -> Result<Device> {
+    fn device(adapter: &Adapter, address: &str) -> Result<Device> {
         let address = address.parse::<Address>()?;
         Ok(adapter.device(address)?)
     }
@@ -412,16 +472,16 @@ impl Central {
         let name = device.name().await.unwrap_or(None);
         let service_uuids_set = device.uuids().await.unwrap_or(None).unwrap_or_default();
 
-        if let Some(prefix) = name_prefix {
-            if !name.as_deref().unwrap_or_default().starts_with(prefix) {
-                return Ok(None);
-            }
+        if let Some(prefix) = name_prefix
+            && !name.as_deref().unwrap_or_default().starts_with(prefix)
+        {
+            return Ok(None);
         }
 
-        if let Some(uuid) = service_uuid {
-            if !service_uuids_set.contains(&uuid) {
-                return Ok(None);
-            }
+        if let Some(uuid) = service_uuid
+            && !service_uuids_set.contains(&uuid)
+        {
+            return Ok(None);
         }
 
         let mut service_uuids: Vec<String> = service_uuids_set
