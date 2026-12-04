@@ -2,16 +2,16 @@ import { ScrollView } from "std-widgets.slint";
 import { ActionButton, ButtonKind, Theme } from "theme.slint";
 
 // How a control group is drawn in the control tab.
-export enum ControlKind { toggle, trigger, slider, hue, color-temp, angle, stepper }
+export enum ControlKind { toggle, action, slider, hue, color-temp, angle, stepper }
 
-// One capability, as listed or read out.
-export struct CapItem {
+// One property or action, as listed or read out.
+export struct ListItem {
     label: string,
     icon: image,
     unit: string,
 }
 
-// Every capability of one writable type, drawn as one card with a row per instance.
+// Every writable property or action of one type, drawn as one card with a row per instance.
 export struct ControlGroup {
     label: string,
     icon: image,
@@ -29,8 +29,11 @@ export struct DeviceItem {
     mac: string,
     firmware: string,
     desc: string,
-    caps: [CapItem],
-    readings: [CapItem],
+    // "3 properties, 1 action"
+    summary: string,
+    props: [ListItem],
+    acts: [ListItem],
+    readings: [ListItem],
     // Control groups split into two columns of about equal height.
     left-controls: [ControlGroup],
     right-controls: [ControlGroup],
@@ -77,7 +80,7 @@ component DeviceCard inherits Rectangle {
         }
 
         Text {
-            text: device.caps.length == 1 ? "1 capability" : "\{device.caps.length} capabilities";
+            text: device.summary;
             font-size: 13px;
             color: Theme.soft;
         }

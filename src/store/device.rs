@@ -4,15 +4,9 @@ use rusqlite::types::{Type, Value};
 use crate::entity::{Device, DeviceInfo};
 use crate::store::StoreTable;
 
-const SELECT_ALL: &str = "SELECT dev_id, name, desc, source, transport_type, mac_addr, model, \
-                          fw_version, caps FROM devices";
-
-impl StoreTable for Device {
-    fn table_name() -> &'static str {
-        "devices"
-    }
-
-    fn create_sql() -> &'static str {
+// Version 1 stored caps, which have no props or acts equivalent; those devices re-provision.
+macro_rules! create_sql {
+    () => {
         r"
         CREATE TABLE IF NOT EXISTS devices (
             dev_id         TEXT PRIMARY KEY,
@@ -23,17 +17,31 @@ impl StoreTable for Device {
             mac_addr       TEXT,
             model          TEXT NOT NULL,
             fw_version     TEXT NOT NULL,
-            caps           TEXT NOT NULL
+            props          TEXT NOT NULL,
+            acts           TEXT NOT NULL
         );
         "
+    };
+}
+
+const SELECT_ALL: &str = "SELECT dev_id, name, desc, source, transport_type, mac_addr, model, \
+                          fw_version, props, acts FROM devices";
+
+impl StoreTable for Device {
+    fn table_name() -> &'static str {
+        "devices"
+    }
+
+    fn create_sql() -> &'static str {
+        create_sql!()
     }
 
     fn table_version() -> &'static str {
-        "1"
+        "2"
     }
 
     fn migration_sql() -> &'static str {
-        ""
+        concat!("DROP TABLE devices;", create_sql!())
     }
 
     fn select_all_sql() -> &'static str {
@@ -46,16 +54,17 @@ impl StoreTable for Device {
 
     fn upsert_sql() -> &'static str {
         "INSERT INTO devices (dev_id, name, desc, source, transport_type, mac_addr, model, \
-         fw_version, caps) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
+         fw_version, props, acts) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
          ON CONFLICT(dev_id) DO UPDATE SET name = excluded.name, desc = excluded.desc, \
          source = excluded.source, transport_type = excluded.transport_type, \
          mac_addr = excluded.mac_addr, model = excluded.model, \
-         fw_version = excluded.fw_version, caps = excluded.caps"
+         fw_version = excluded.fw_version, props = excluded.props, acts = excluded.acts"
     }
 
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
         let dev_id: String = row.get(0)?;
-        let caps: String = row.get(8)?;
+        let props: String = row.get(8)?;
+        let acts: String = row.get(9)?;
         Ok(Self {
             dev_id: dev_id.parse().map_err(|e| {
                 rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(e))
@@ -68,8 +77,11 @@ impl StoreTable for Device {
                 mac_addr: row.get(5)?,
                 model: row.get(6)?,
                 fw_version: row.get(7)?,
-                caps: serde_json::from_str(&caps).map_err(|e| {
+                props: serde_json::from_str(&props).map_err(|e| {
                     rusqlite::Error::FromSqlConversionFailure(8, Type::Text, Box::new(e))
+                })?,
+                acts: serde_json::from_str(&acts).map_err(|e| {
+                    rusqlite::Error::FromSqlConversionFailure(9, Type::Text, Box::new(e))
                 })?,
             },
         })
@@ -85,7 +97,8 @@ impl StoreTable for Device {
             self.info.mac_addr.clone().map_or(Value::Null, Value::Text),
             Value::Text(self.info.model.clone()),
             Value::Text(self.info.fw_version.clone()),
-            Value::Text(serde_json::to_string(&self.info.caps).unwrap_or_default()),
+            Value::Text(serde_json::to_string(&self.info.props).unwrap_or_default()),
+            Value::Text(serde_json::to_string(&self.info.acts).unwrap_or_default()),
         ]
     }
 }

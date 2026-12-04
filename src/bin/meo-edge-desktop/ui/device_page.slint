@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { ActionButton, IconButton, Theme } from "theme.slint";
-import { CapItem, ControlGroup, ControlKind, DeviceItem } from "devices.slint";
+import { ControlGroup, ControlKind, DeviceItem, ListItem } from "devices.slint";
 
 component Tab inherits Rectangle {
     in property <string> text;
@@ -302,8 +302,8 @@ component SwitchTile inherits Rectangle {
     }
 }
 
-// A trigger as a tile: each click runs the action once; it holds no state.
-component TriggerTile inherits Rectangle {
+// An action as a tile: each click runs it once; it holds no state.
+component ActionTile inherits Rectangle {
     in property <string> caption;
 
     height: 64px;
@@ -345,7 +345,7 @@ component TriggerTile inherits Rectangle {
     }
 }
 
-// One fader per capability instance. Not wired to the device yet: values stay local to the page.
+// One fader per property instance. Not wired to the device yet: values stay local to the page.
 component FaderRow inherits HorizontalLayout {
     in property <ControlGroup> group;
     in property <int> index;
@@ -423,7 +423,7 @@ component StepperRow inherits HorizontalLayout {
 component ControlGroupView inherits VerticalLayout {
     in property <ControlGroup> group;
 
-    // Knobs, switch and trigger tiles sit three to a row.
+    // Knobs, switch and action tiles sit three to a row.
     property <int> per-row: 3;
 
     spacing: 8px;
@@ -490,13 +490,13 @@ component ControlGroupView inherits VerticalLayout {
         }
     }
 
-    if group.kind == ControlKind.trigger: VerticalLayout {
+    if group.kind == ControlKind.action: VerticalLayout {
         spacing: 8px;
         for row in ceil(group.count / root.per-row): HorizontalLayout {
             spacing: 8px;
             for col in root.per-row: VerticalLayout {
                 horizontal-stretch: 1;
-                if row * root.per-row + col < group.count: TriggerTile {
+                if row * root.per-row + col < group.count: ActionTile {
                     caption: group.count > 1 ? "\{group.label} \{row * root.per-row + col + 1}" : "";
                 }
             }
@@ -519,7 +519,7 @@ component ControlGroupView inherits VerticalLayout {
 
 // A sensor value; says so plainly until the edge reads values from devices.
 component ReadingCell inherits VerticalLayout {
-    in property <CapItem> reading;
+    in property <ListItem> reading;
 
     spacing: 4px;
 
@@ -596,6 +596,42 @@ component Fact inherits VerticalLayout {
         text: root.value;
         color: Theme.ink;
         wrap: word-wrap;
+    }
+}
+
+// A titled list of properties or actions, each with its icon.
+component ItemList inherits VerticalLayout {
+    in property <string> title;
+    in property <[ListItem]> items;
+
+    spacing: 2px;
+    Text {
+        text: root.title;
+        font-size: 13px;
+        color: Theme.soft;
+    }
+
+    if root.items.length == 0: Text {
+        text: "None";
+        color: Theme.ink;
+    }
+
+    for item in root.items: HorizontalLayout {
+        spacing: 10px;
+        height: 32px;
+        Image {
+            source: item.icon;
+            colorize: Theme.soft;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        Text {
+            text: item.label;
+            color: Theme.ink;
+            vertical-alignment: center;
+        }
     }
 }
 
@@ -766,7 +802,7 @@ export component DevicePage inherits Rectangle {
                     }
                 }
 
-                if device.caps.length == 0: Text {
+                if device.props.length == 0 && device.acts.length == 0: Text {
                     text: "This device has nothing to control.";
                     color: Theme.soft;
                 }
@@ -784,7 +820,7 @@ export component DevicePage inherits Rectangle {
             }
         }
 
-        // Device facts on the left, its capabilities on the right.
+        // Device facts on the left, its properties and actions on the right.
         if root.tab == 2: ScrollView {
             vertical-stretch: 1;
 
@@ -819,35 +855,16 @@ export component DevicePage inherits Rectangle {
                 VerticalLayout {
                     horizontal-stretch: 1;
                     alignment: start;
-                    spacing: 2px;
+                    spacing: 16px;
 
-                    Text {
-                        text: "Capabilities";
-                        font-size: 13px;
-                        color: Theme.soft;
+                    ItemList {
+                        title: "Properties";
+                        items: device.props;
                     }
 
-                    if device.caps.length == 0: Text {
-                        text: "None";
-                        color: Theme.ink;
-                    }
-
-                    for cap in device.caps: HorizontalLayout {
-                        spacing: 10px;
-                        height: 32px;
-                        Image {
-                            source: cap.icon;
-                            colorize: Theme.soft;
-                            width: 16px;
-                            height: 16px;
-                            y: (parent.height - self.height) / 2;
-                        }
-
-                        Text {
-                            text: cap.label;
-                            color: Theme.ink;
-                            vertical-alignment: center;
-                        }
+                    ItemList {
+                        title: "Actions";
+                        items: device.acts;
                     }
                 }
             }

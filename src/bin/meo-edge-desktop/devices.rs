@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
-use meo_edge::define::Capability;
-use meo_edge::entity::Device;
+use meo_edge::define::{ActType, PropType};
+use meo_edge::entity::{Device, Prop};
 use meo_edge::service::{Result, Services};
 use slint::{ComponentHandle, Image, ModelRc, VecModel, Weak};
 use tokio::runtime::Handle;
 use uuid::Uuid;
 
-use crate::{AppWindow, CapItem, ControlGroup, ControlKind, DeviceItem, Devices};
+use crate::{AppWindow, ControlGroup, ControlKind, DeviceItem, Devices, ListItem};
 
 /// Wires the devices page to the device registry and loads the list.
 pub fn bind(ui: &AppWindow, runtime: &Handle, services: &Arc<Services>) {
@@ -105,19 +105,31 @@ async fn remove(services: &Services, id: &str) -> Result<()> {
 }
 
 fn item(device: &Device) -> DeviceItem {
-    let caps = &device.info.caps;
-    let readings: Vec<CapItem> = numbered(caps)
-        .into_iter()
-        .filter_map(|(cap, label)| match view(cap) {
-            CapView::Reading { unit } => Some(CapItem {
+    let (props, acts) = (&device.info.props, &device.info.acts);
+    let prop_labels = numbered(
+        &props
+            .iter()
+            .map(|prop| prop_label(prop.kind()))
+            .collect::<Vec<_>>(),
+    );
+    let act_labels = numbered(&acts.iter().map(|&act| act_label(act)).collect::<Vec<_>>());
+    // A property that can't be written is read out, even if its type could be a control.
+    let readings: Vec<ListItem> = props
+        .iter()
+        .zip(&prop_labels)
+        .filter_map(|(prop, label)| {
+            let unit = match view(prop.kind()) {
+                PropView::Control { .. } if prop.writable() => return None,
+                PropView::Control { unit, .. } | PropView::Reading { unit } => unit.trim_start(),
+            };
+            Some(ListItem {
                 label: label.into(),
-                icon: icon(cap),
+                icon: prop_icon(prop.kind()),
                 unit: unit.into(),
-            }),
-            CapView::Control { .. } => None,
+            })
         })
         .collect();
-    let (left, right) = columns(controls(caps));
+    let (left, right) = columns(controls(props, acts));
     DeviceItem {
         id: device.dev_id.to_string().into(),
         name: display_name(device).into(),
@@ -130,19 +142,52 @@ fn item(device: &Device) -> DeviceItem {
             .into(),
         firmware: device.info.fw_version.as_str().into(),
         desc: device.desc.as_deref().unwrap_or_default().into(),
-        caps: ModelRc::new(VecModel::from(
-            numbered(caps)
-                .into_iter()
-                .map(|(cap, label)| CapItem {
+        summary: summary(props.len(), acts.len()).into(),
+        props: model(
+            props
+                .iter()
+                .zip(prop_labels)
+                .map(|(prop, label)| ListItem {
                     label: label.into(),
-                    icon: icon(cap),
+                    icon: prop_icon(prop.kind()),
                     unit: "".into(),
                 })
-                .collect::<Vec<_>>(),
-        )),
-        readings: ModelRc::new(VecModel::from(readings)),
-        left_controls: ModelRc::new(VecModel::from(left)),
-        right_controls: ModelRc::new(VecModel::from(right)),
+                .collect(),
+        ),
+        acts: model(
+            acts.iter()
+                .zip(act_labels)
+                .map(|(&act, label)| ListItem {
+                    label: label.into(),
+                    icon: act_icon(act),
+                    unit: "".into(),
+                })
+                .collect(),
+        ),
+        readings: model(readings),
+        left_controls: model(left),
+        right_controls: model(right),
+    }
+}
+
+fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(items))
+}
+
+// "3 properties, 1 action"; a part with no entries is left out.
+fn summary(props: usize, acts: usize) -> String {
+    let count = |n: usize, one: &str, many: &str| match n {
+        1 => format!("1 {one}"),
+        n => format!("{n} {many}"),
+    };
+    match (props, acts) {
+        (_, 0) => count(props, "property", "properties"),
+        (0, _) => count(acts, "action", "actions"),
+        _ => format!(
+            "{}, {}",
+            count(props, "property", "properties"),
+            count(acts, "action", "actions")
+        ),
     }
 }
 
@@ -164,53 +209,65 @@ fn display_name(device: &Device) -> &str {
     device.name.as_deref().unwrap_or(&device.info.model)
 }
 
-// Labels each capability; repeated types are numbered in declaration order: Speed 1, Speed 2, ...
-fn numbered(caps: &[Capability]) -> Vec<(Capability, String)> {
-    caps.iter()
+// Repeated labels are numbered in declaration order: Speed 1, Speed 2, ...
+fn numbered(labels: &[&str]) -> Vec<String> {
+    labels
+        .iter()
         .enumerate()
-        .map(|(idx, &cap)| {
-            let label = capability_label(cap);
-            if caps.iter().filter(|&&other| other == cap).count() > 1 {
-                let nth = caps[..=idx].iter().filter(|&&other| other == cap).count();
-                (cap, format!("{label} {nth}"))
+        .map(|(idx, &label)| {
+            if labels.iter().filter(|&&other| other == label).count() > 1 {
+                let nth = labels[..=idx]
+                    .iter()
+                    .filter(|&&other| other == label)
+                    .count();
+                format!("{label} {nth}")
             } else {
-                (cap, label.to_string())
+                label.to_string()
             }
         })
         .collect()
 }
 
-// One group per writable type, in order of first appearance.
-fn controls(caps: &[Capability]) -> Vec<ControlGroup> {
-    let mut groups: Vec<(Capability, ControlGroup)> = Vec::new();
-    for &cap in caps {
-        let CapView::Control {
+// One group per writable property type, then one per action type, in order of first appearance.
+fn controls(props: &[Prop], acts: &[ActType]) -> Vec<ControlGroup> {
+    let mut groups: Vec<ControlGroup> = Vec::new();
+    let mut add = |label: &str, icon: Image, kind, min, max, unit: &str| {
+        if let Some(group) = groups.iter_mut().find(|group| group.label == label) {
+            group.count += 1;
+            return;
+        }
+        groups.push(ControlGroup {
+            label: label.into(),
+            icon,
+            kind,
+            min,
+            max,
+            unit: unit.into(),
+            count: 1,
+        });
+    };
+    for prop in props.iter().filter(|prop| prop.writable()) {
+        if let PropView::Control {
             kind,
             min,
             max,
             unit,
-        } = view(cap)
-        else {
-            continue;
-        };
-        if let Some((_, group)) = groups.iter_mut().find(|(other, _)| *other == cap) {
-            group.count += 1;
-            continue;
-        }
-        groups.push((
-            cap,
-            ControlGroup {
-                label: capability_label(cap).into(),
-                icon: icon(cap),
+        } = view(prop.kind())
+        {
+            add(
+                prop_label(prop.kind()),
+                prop_icon(prop.kind()),
                 kind,
                 min,
                 max,
-                unit: unit.into(),
-                count: 1,
-            },
-        ));
+                unit,
+            );
+        }
     }
-    groups.into_iter().map(|(_, group)| group).collect()
+    for &act in acts {
+        add(act_label(act), act_icon(act), ControlKind::Action, 0, 0, "");
+    }
+    groups
 }
 
 // Splits groups into two columns of about equal height, keeping their order within each column.
@@ -231,7 +288,7 @@ fn columns(groups: Vec<ControlGroup>) -> (Vec<ControlGroup>, Vec<ControlGroup>) 
     (left, right)
 }
 
-enum CapView {
+enum PropView {
     Control {
         kind: ControlKind,
         min: i32,
@@ -243,106 +300,121 @@ enum CapView {
     },
 }
 
-// How the control tab shows a capability. Ranges and units follow the capability spec, except
+// How the control tab shows a property type. Ranges and units follow the property spec, except
 // setpoint: its spec range is the raw int16, so it uses a typical room range instead.
-fn view(capability: Capability) -> CapView {
-    let control = |kind, min, max, unit| CapView::Control {
+fn view(kind: PropType) -> PropView {
+    let control = |kind, min, max, unit| PropView::Control {
         kind,
         min,
         max,
         unit,
     };
-    let reading = |unit| CapView::Reading { unit };
-    match capability {
-        Capability::Generic => control(ControlKind::Stepper, -32768, 32767, ""),
-        Capability::Switch => control(ControlKind::Toggle, 0, 1, ""),
-        Capability::Trigger => control(ControlKind::Trigger, 0, 1, ""),
-        Capability::Brightness | Capability::Saturation | Capability::Volume => {
+    let reading = |unit| PropView::Reading { unit };
+    match kind {
+        PropType::Generic => control(ControlKind::Stepper, -32768, 32767, ""),
+        PropType::Switch => control(ControlKind::Toggle, 0, 1, ""),
+        PropType::Brightness | PropType::Saturation | PropType::Volume => {
             control(ControlKind::Slider, 0, 100, "%")
         }
-        Capability::Hue => control(ControlKind::Hue, 0, 360, "°"),
-        Capability::ColorTemp => control(ControlKind::ColorTemp, 1000, 10000, " K"),
-        Capability::Setpoint => control(ControlKind::Slider, 5, 35, " °C"),
-        Capability::Angle => control(ControlKind::Angle, 0, 360, "°"),
-        Capability::Speed => control(ControlKind::Slider, -100, 100, "%"),
-        Capability::Button | Capability::Motion | Capability::Contact => reading(""),
-        Capability::Temperature => reading("°C"),
-        Capability::Humidity | Capability::SoilMoisture | Capability::Battery => reading("%"),
-        Capability::Pressure => reading("hPa"),
-        Capability::Illuminance => reading("lx"),
-        Capability::Co2 => reading("ppm"),
-        Capability::Pm25 => reading("µg/m³"),
-        Capability::Distance => reading("mm"),
-        Capability::SoundLevel => reading("dB"),
-        Capability::Voltage => reading("V"),
-        Capability::Current => reading("A"),
-        Capability::Power => reading("W"),
+        PropType::Hue => control(ControlKind::Hue, 0, 360, "°"),
+        PropType::ColorTemp => control(ControlKind::ColorTemp, 1000, 10000, " K"),
+        PropType::Setpoint => control(ControlKind::Slider, 5, 35, " °C"),
+        PropType::Angle => control(ControlKind::Angle, 0, 360, "°"),
+        PropType::Speed => control(ControlKind::Slider, -100, 100, "%"),
+        PropType::Button | PropType::Motion | PropType::Contact => reading(""),
+        PropType::Temperature => reading("°C"),
+        PropType::Humidity | PropType::SoilMoisture | PropType::Battery => reading("%"),
+        PropType::Pressure => reading("hPa"),
+        PropType::Illuminance => reading("lx"),
+        PropType::Co2 => reading("ppm"),
+        PropType::Pm25 => reading("µg/m³"),
+        PropType::Distance => reading("mm"),
+        PropType::SoundLevel => reading("dB"),
+        PropType::Voltage => reading("V"),
+        PropType::Current => reading("A"),
+        PropType::Power => reading("W"),
     }
 }
 
-// Lucide icon for a capability type.
-fn icon(capability: Capability) -> Image {
-    let svg: &[u8] = match capability {
-        Capability::Generic => include_bytes!("ui/icons/hash.svg"),
-        Capability::Switch => include_bytes!("ui/icons/power.svg"),
-        Capability::Button => include_bytes!("ui/icons/circle-dot.svg"),
-        Capability::Trigger => include_bytes!("ui/icons/play.svg"),
-        Capability::Brightness => include_bytes!("ui/icons/sun.svg"),
-        Capability::Hue => include_bytes!("ui/icons/palette.svg"),
-        Capability::Saturation => include_bytes!("ui/icons/droplet.svg"),
-        Capability::ColorTemp => include_bytes!("ui/icons/thermometer-sun.svg"),
-        Capability::Temperature => include_bytes!("ui/icons/thermometer.svg"),
-        Capability::Humidity => include_bytes!("ui/icons/droplets.svg"),
-        Capability::Pressure => include_bytes!("ui/icons/gauge.svg"),
-        Capability::Setpoint => include_bytes!("ui/icons/target.svg"),
-        Capability::Illuminance => include_bytes!("ui/icons/sun-dim.svg"),
-        Capability::SoilMoisture => include_bytes!("ui/icons/sprout.svg"),
-        Capability::Co2 => include_bytes!("ui/icons/cloud.svg"),
-        Capability::Pm25 => include_bytes!("ui/icons/wind.svg"),
-        Capability::Motion => include_bytes!("ui/icons/person-standing.svg"),
-        Capability::Contact => include_bytes!("ui/icons/door-open.svg"),
-        Capability::Angle => include_bytes!("ui/icons/rotate-cw.svg"),
-        Capability::Speed => include_bytes!("ui/icons/circle-gauge.svg"),
-        Capability::Distance => include_bytes!("ui/icons/ruler.svg"),
-        Capability::Volume => include_bytes!("ui/icons/volume-2.svg"),
-        Capability::SoundLevel => include_bytes!("ui/icons/audio-lines.svg"),
-        Capability::Battery => include_bytes!("ui/icons/battery-medium.svg"),
-        Capability::Voltage => include_bytes!("ui/icons/zap.svg"),
-        Capability::Current => include_bytes!("ui/icons/activity.svg"),
-        Capability::Power => include_bytes!("ui/icons/plug-zap.svg"),
+// Lucide icon for a property type.
+fn prop_icon(kind: PropType) -> Image {
+    let svg: &[u8] = match kind {
+        PropType::Generic => include_bytes!("ui/icons/hash.svg"),
+        PropType::Switch => include_bytes!("ui/icons/power.svg"),
+        PropType::Button => include_bytes!("ui/icons/circle-dot.svg"),
+        PropType::Brightness => include_bytes!("ui/icons/sun.svg"),
+        PropType::Hue => include_bytes!("ui/icons/palette.svg"),
+        PropType::Saturation => include_bytes!("ui/icons/droplet.svg"),
+        PropType::ColorTemp => include_bytes!("ui/icons/thermometer-sun.svg"),
+        PropType::Temperature => include_bytes!("ui/icons/thermometer.svg"),
+        PropType::Humidity => include_bytes!("ui/icons/droplets.svg"),
+        PropType::Pressure => include_bytes!("ui/icons/gauge.svg"),
+        PropType::Setpoint => include_bytes!("ui/icons/target.svg"),
+        PropType::Illuminance => include_bytes!("ui/icons/sun-dim.svg"),
+        PropType::SoilMoisture => include_bytes!("ui/icons/sprout.svg"),
+        PropType::Co2 => include_bytes!("ui/icons/cloud.svg"),
+        PropType::Pm25 => include_bytes!("ui/icons/wind.svg"),
+        PropType::Motion => include_bytes!("ui/icons/person-standing.svg"),
+        PropType::Contact => include_bytes!("ui/icons/door-open.svg"),
+        PropType::Angle => include_bytes!("ui/icons/rotate-cw.svg"),
+        PropType::Speed => include_bytes!("ui/icons/circle-gauge.svg"),
+        PropType::Distance => include_bytes!("ui/icons/ruler.svg"),
+        PropType::Volume => include_bytes!("ui/icons/volume-2.svg"),
+        PropType::SoundLevel => include_bytes!("ui/icons/audio-lines.svg"),
+        PropType::Battery => include_bytes!("ui/icons/battery-medium.svg"),
+        PropType::Voltage => include_bytes!("ui/icons/zap.svg"),
+        PropType::Current => include_bytes!("ui/icons/activity.svg"),
+        PropType::Power => include_bytes!("ui/icons/plug-zap.svg"),
     };
-    // The icons are bundled and known to parse, so a failure only drops the icon.
+    svg_image(svg)
+}
+
+// Lucide icon for an action type.
+fn act_icon(kind: ActType) -> Image {
+    let svg: &[u8] = match kind {
+        ActType::Identify => include_bytes!("ui/icons/play.svg"),
+    };
+    svg_image(svg)
+}
+
+// The icons are bundled and known to parse, so a failure only drops the icon.
+fn svg_image(svg: &[u8]) -> Image {
     Image::load_from_svg_data(svg).unwrap_or_default()
 }
 
-fn capability_label(capability: Capability) -> &'static str {
-    match capability {
-        Capability::Generic => "Generic",
-        Capability::Switch => "Switch",
-        Capability::Button => "Button",
-        Capability::Trigger => "Trigger",
-        Capability::Brightness => "Brightness",
-        Capability::Hue => "Hue",
-        Capability::Saturation => "Saturation",
-        Capability::ColorTemp => "Color temperature",
-        Capability::Temperature => "Temperature",
-        Capability::Humidity => "Humidity",
-        Capability::Pressure => "Pressure",
-        Capability::Setpoint => "Setpoint",
-        Capability::Illuminance => "Illuminance",
-        Capability::SoilMoisture => "Soil moisture",
-        Capability::Co2 => "CO2",
-        Capability::Pm25 => "PM2.5",
-        Capability::Motion => "Motion",
-        Capability::Contact => "Contact",
-        Capability::Angle => "Angle",
-        Capability::Speed => "Speed",
-        Capability::Distance => "Distance",
-        Capability::Volume => "Volume",
-        Capability::SoundLevel => "Sound level",
-        Capability::Battery => "Battery",
-        Capability::Voltage => "Voltage",
-        Capability::Current => "Current",
-        Capability::Power => "Power",
+fn prop_label(kind: PropType) -> &'static str {
+    match kind {
+        PropType::Generic => "Generic",
+        PropType::Switch => "Switch",
+        PropType::Button => "Button",
+        PropType::Brightness => "Brightness",
+        PropType::Hue => "Hue",
+        PropType::Saturation => "Saturation",
+        PropType::ColorTemp => "Color temperature",
+        PropType::Temperature => "Temperature",
+        PropType::Humidity => "Humidity",
+        PropType::Pressure => "Pressure",
+        PropType::Setpoint => "Setpoint",
+        PropType::Illuminance => "Illuminance",
+        PropType::SoilMoisture => "Soil moisture",
+        PropType::Co2 => "CO2",
+        PropType::Pm25 => "PM2.5",
+        PropType::Motion => "Motion",
+        PropType::Contact => "Contact",
+        PropType::Angle => "Angle",
+        PropType::Speed => "Speed",
+        PropType::Distance => "Distance",
+        PropType::Volume => "Volume",
+        PropType::SoundLevel => "Sound level",
+        PropType::Battery => "Battery",
+        PropType::Voltage => "Voltage",
+        PropType::Current => "Current",
+        PropType::Power => "Power",
+    }
+}
+
+fn act_label(kind: ActType) -> &'static str {
+    match kind {
+        ActType::Identify => "Identify",
     }
 }

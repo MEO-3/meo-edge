@@ -2,12 +2,11 @@ use serde_repr::{Deserialize_repr, Serialize_repr};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize_repr, Deserialize_repr)]
 #[repr(u8)]
-pub enum Capability {
+pub enum PropType {
     // General
     Generic = 0,
     Switch = 1,
     Button = 2,
-    Trigger = 3,
 
     // Light
     Brightness = 10,
