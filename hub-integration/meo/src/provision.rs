@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, UdpSocket};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use serde::Deserialize;
 use uuid::Uuid;
 
 use hub::define::{Source, Transport};
@@ -17,6 +18,7 @@ use crate::define::{ProvisionMethod, ProvisionStatus};
 use crate::entity::DeviceProvision;
 
 /// Wi-Fi network a provisioned device joins.
+#[derive(Deserialize)]
 pub struct WifiCredentials {
     pub ssid: String,
     pub password: String,
@@ -24,7 +26,7 @@ pub struct WifiCredentials {
 
 /// Onboards devices onto the edge and tracks each session's progress by device address.
 pub struct Provisioner {
-    ble: Arc<dyn Ble>,
+    ble: Option<Arc<dyn Ble>>,
     devices: Registry,
     sessions: Mutex<HashMap<String, DeviceProvision>>,
     // Held for a whole session: there is one BLE adapter, and parallel GATT connections are
@@ -34,7 +36,7 @@ pub struct Provisioner {
 
 impl Provisioner {
     #[must_use]
-    pub fn new(devices: Registry, ble: Arc<dyn Ble>) -> Self {
+    pub fn new(devices: Registry, ble: Option<Arc<dyn Ble>>) -> Self {
         Self {
             ble,
             devices,
@@ -47,9 +49,9 @@ impl Provisioner {
     ///
     /// # Errors
     ///
-    /// Returns an error if there is no BLE adapter or the scan fails.
+    /// Returns an error if the hub has no BLE, there is no BLE adapter, or the scan fails.
     pub async fn scan(&self) -> Result<Vec<BleDevice>> {
-        ble::scan(self.ble.as_ref()).await
+        ble::scan(self.ble()?).await
     }
 
     /// The latest session for the device at `addr`.
@@ -99,7 +101,7 @@ impl Provisioner {
             let progress = |status| self.update(addr, |session| session.status = status);
             let info = match method {
                 ProvisionMethod::Ble => {
-                    ble::provision(self.ble.as_ref(), addr, credentials, broker, &progress).await?
+                    ble::provision(self.ble()?, addr, credentials, broker, &progress).await?
                 }
                 ProvisionMethod::Lan => {
                     return Err("LAN provisioning is not supported yet".into());
@@ -140,6 +142,12 @@ impl Provisioner {
         };
         self.devices.insert(device.clone()).await?;
         Ok(device)
+    }
+
+    fn ble(&self) -> Result<&dyn Ble> {
+        self.ble
+            .as_deref()
+            .ok_or_else(|| "BLE is not available on this hub".into())
     }
 
     fn update(&self, addr: &str, f: impl FnOnce(&mut DeviceProvision)) {

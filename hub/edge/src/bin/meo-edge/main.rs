@@ -1,5 +1,3 @@
-use std::net::SocketAddr;
-
 use hub_edge::Edge;
 use hub_edge::app::Result;
 
@@ -10,7 +8,6 @@ async fn main() -> Result<()> {
         .init();
 
     Edge::builder()
-        .with_http(SocketAddr::from(([0, 0, 0, 0], 3330)))
         .with_unix("/tmp/meo-edge.sock")
         .build()?
         .run()

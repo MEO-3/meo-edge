@@ -27,24 +27,16 @@ const DB_PATH: &str = if cfg!(debug_assertions) {
 /// The edge application: owns the services and runs the MQTT broker plus the configured entry points.
 pub struct Edge {
     services: Arc<Services>,
-    http_addr: Option<SocketAddr>,
     unix_path: Option<PathBuf>,
 }
 
 /// Builds an [`Edge`]; only the entry points configured here are started.
 #[derive(Default)]
 pub struct EdgeBuilder {
-    http_addr: Option<SocketAddr>,
     unix_path: Option<PathBuf>,
 }
 
 impl EdgeBuilder {
-    #[must_use]
-    pub fn with_http(mut self, addr: SocketAddr) -> Self {
-        self.http_addr = Some(addr);
-        self
-    }
-
     #[must_use]
     pub fn with_unix(mut self, path: impl Into<PathBuf>) -> Self {
         self.unix_path = Some(path.into());
@@ -55,7 +47,8 @@ impl EdgeBuilder {
     ///
     /// # Errors
     ///
-    /// Returns an error if the database cannot be opened or its tables created.
+    /// Returns an error if the database cannot be opened or its tables created, or the services
+    /// cannot be created.
     pub fn build(self) -> Result<Edge> {
         let persistence = Sqlite::open(DB_PATH)?;
         tracing::info!("database at {DB_PATH}");
@@ -63,8 +56,7 @@ impl EdgeBuilder {
         let (events, _) = tokio::sync::mpsc::unbounded_channel();
         let ble = Central::new(events);
         Ok(Edge {
-            services: Arc::new(Services::new(Arc::new(persistence), Arc::new(ble))),
-            http_addr: self.http_addr,
+            services: Arc::new(Services::new(Arc::new(persistence), Arc::new(ble))?),
             unix_path: self.unix_path,
         })
     }
@@ -81,13 +73,16 @@ impl Edge {
         self.services.clone()
     }
 
-    /// Runs the MQTT broker and the configured entry points until the first one stops.
+    /// Starts the integrations, then runs the MQTT broker and the configured entry points until
+    /// the first one stops.
     ///
     /// # Errors
     ///
     /// Returns an error if the broker or an entry point fails to bind, or stops with an error.
     pub async fn run(self) -> Result<()> {
         let services = self.services;
+
+        services.integrations.start();
 
         let mut servers: JoinSet<Result<()>> = JoinSet::new();
 
@@ -102,15 +97,6 @@ impl Edge {
             )
             .build();
         servers.spawn(async move { Ok(broker.run().await?) });
-
-        if let Some(addr) = self.http_addr {
-            let services = services.clone();
-            servers.spawn(async move {
-                let listener = tokio::net::TcpListener::bind(addr).await?;
-                tracing::info!("http on {addr}");
-                Ok(axum::serve(listener, api::http::router(services)).await?)
-            });
-        }
 
         if let Some(path) = self.unix_path {
             let services = services.clone();
