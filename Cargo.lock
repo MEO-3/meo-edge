@@ -968,6 +968,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hub-addon-tailscale"
+version = "0.1.0"
+dependencies = [
+ "hub",
+]
+
+[[package]]
 name = "hub-edge"
 version = "0.1.0"
 dependencies = [

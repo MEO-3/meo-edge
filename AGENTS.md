@@ -22,7 +22,7 @@ the gateway plus the services on it. Cargo workspace (edition 2024, tokio).
 - `hub/virtualedge` (crate `hub-virtualedge`) — the virtual edge: `api` (HTTP, MCP; stubs).
 - `hub-integration/<name>` — integrations, crate `hub-integration-<name>` (`meo`: provisioning and
   wire format; `esphome`, `ha`, `rogo`, `z2m`).
-- `hub-addon/<name>` — addons, crate `hub-addon-<name>` (`analytics`, `flow`).
+- `hub-addon/<name>` — addons, crate `hub-addon-<name>` (`analytics`, `flow`, `tailscale`).
 
 Dependencies point one way: `hub-edge` / `hub-virtualedge` → integrations and addons → `hub`;
 `hub` depends on no other workspace crate. Wire formats live in the `meo` repo, `docs/specs/`.
