@@ -1,0 +1,10 @@
+[package]
+name = "hub-virtualedge"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+hub.workspace = true
+
+[lints]
+workspace = true

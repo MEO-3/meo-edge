@@ -16,10 +16,10 @@ help:
 	@echo "  make build-arm64  Release binary for ARM64 with cross"
 
 build:
-	$(CARGO) build
+	$(CARGO) build --workspace
 
 test:
-	$(CARGO) test
+	$(CARGO) test --workspace
 
 run:
 	$(CARGO) run

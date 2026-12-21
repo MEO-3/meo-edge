@@ -1,20 +1,27 @@
 # meo-edge
 
 The MEO 3 edge service. **Gateway** = the hardware box (Raspberry Pi / Nano Pi class); **edge** =
-the gateway plus the services on it. Single Rust crate (edition 2024, tokio): library in
-`src/lib.rs`, binaries in `src/bin/<name>/main.rs`.
+the gateway plus the services on it. Cargo workspace (edition 2024, tokio).
 
 ## Layout
 
-- `app` — `Edge`, the application.
-- `api` — entry points into the services (HTTP, Unix socket, MCP).
-- `service` — business logic.
-- `transport` — device links (BLE, MQTT, serial, …); generic, knows nothing about MEO.
-- `entity` — MEO domain types.
-- `define` — shared enums.
-- `store` — persistence.
+- `hub/core` (crate `hub`) — hub core, shared by edge and virtual edge.
+  - `entity` — hub domain types.
+  - `define` — shared enums.
+  - `service` — domain logic (`device::Registry`, …).
+  - `persistence` — `Persistence` trait; each environment implements it.
+  - `transport` — device link traits and types (BLE, MQTT, serial, …); each environment
+    implements them. Generic, knows nothing about MEO.
+- `hub/edge` (crate `hub-edge`) — the hardware edge: `app` (`Edge`), `api` (HTTP, Unix socket,
+  MCP), `service` (facade handed to `api`), `store` (SQLite `Persistence`), `transport` (bluer
+  `Ble`), binaries in `src/bin/<name>/main.rs`.
+- `hub/virtualedge` (crate `hub-virtualedge`) — the virtual edge.
+- `hub-integration/<name>` — integrations, crate `hub-integration-<name>` (`meo`: provisioning and
+  wire format; `esphome`, `ha`, `rogo`, `z2m`).
+- `hub-addon/<name>` — addons, crate `hub-addon-<name>` (`analytics`, `flow`).
 
-Dependencies point one way: `app → api → service → transport`. Wire formats live in the `meo` repo, `docs/specs/`.
+Dependencies point one way: `hub-edge` / `hub-virtualedge` → integrations and addons → `hub`;
+`hub` depends on no other workspace crate. Wire formats live in the `meo` repo, `docs/specs/`.
 
 ## Commands
 

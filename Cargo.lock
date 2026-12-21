@@ -2249,6 +2249,103 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
 
 [[package]]
+name = "hub"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "serde_repr",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "hub-addon-analytics"
+version = "0.1.0"
+dependencies = [
+ "hub",
+]
+
+[[package]]
+name = "hub-addon-flow"
+version = "0.1.0"
+dependencies = [
+ "hub",
+]
+
+[[package]]
+name = "hub-edge"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bluer",
+ "futures-util",
+ "hub",
+ "hub-integration-meo",
+ "rmqtt",
+ "rstore",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "hub-integration-esphome"
+version = "0.1.0"
+dependencies = [
+ "hub",
+]
+
+[[package]]
+name = "hub-integration-ha"
+version = "0.1.0"
+dependencies = [
+ "hub",
+]
+
+[[package]]
+name = "hub-integration-meo"
+version = "0.1.0"
+dependencies = [
+ "hub",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "hub-integration-rogo"
+version = "0.1.0"
+dependencies = [
+ "hub",
+]
+
+[[package]]
+name = "hub-integration-z2m"
+version = "0.1.0"
+dependencies = [
+ "hub",
+]
+
+[[package]]
+name = "hub-virtualedge"
+version = "0.1.0"
+dependencies = [
+ "hub",
+]
+
+[[package]]
 name = "hyper"
 version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3346,28 +3443,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
 dependencies = [
  "autocfg",
-]
-
-[[package]]
-name = "meo-edge"
-version = "0.1.0"
-dependencies = [
- "axum",
- "base64 0.22.1",
- "bluer",
- "futures-util",
- "rmqtt",
- "rstore",
- "rusqlite",
- "serde",
- "serde_json",
- "serde_repr",
- "slint",
- "slint-build",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "uuid",
 ]
 
 [[package]]
