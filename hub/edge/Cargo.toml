@@ -4,13 +4,6 @@ version.workspace = true
 edition.workspace = true
 default-run = "meo-edge"
 
-[features]
-desktop = ["dep:slint", "dep:slint-build"]
-
-[[bin]]
-name = "meo-edge-desktop"
-required-features = ["desktop"]
-
 [dependencies]
 hub.workspace = true
 hub-integration-meo.workspace = true
@@ -26,10 +19,6 @@ serde.workspace = true
 futures-util.workspace = true
 rstore.workspace = true
 rusqlite.workspace = true
-slint = { workspace = true, optional = true }
-
-[build-dependencies]
-slint-build = { workspace = true, optional = true }
 
 [lints]
 workspace = true
