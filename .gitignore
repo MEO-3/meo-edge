@@ -8,5 +8,6 @@
 
 # Local runtime database (MEO_DATA_DIR), including SQLite's -wal/-shm sidecars
 data/*.db*
+data/virtual-hostd/
 
 .agents/local/docs

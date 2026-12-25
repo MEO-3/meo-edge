@@ -5,6 +5,12 @@ edition.workspace = true
 
 [dependencies]
 hub.workspace = true
+tokio.workspace = true
+axum.workspace = true
+rstore.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true
