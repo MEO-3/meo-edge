@@ -4,9 +4,9 @@ use std::path::Path;
 
 use crate::store::init_store;
 
-/// Sets up `data_dir` for the daemon. Keeps what is already there, so it is safe to run again.
+/// Creates the data folder and the database.
 pub fn init(data_dir: &Path) -> hub::Result<()> {
-    // Only the owner gets in: the nodes' data is private.
+    // Owner-only, because the data is private.
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)

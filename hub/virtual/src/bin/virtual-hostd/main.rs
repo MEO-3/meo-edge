@@ -1,12 +1,12 @@
 mod cli;
 mod daemon;
 mod entity;
-mod process;
+mod service;
 mod store;
 
 use std::path::Path;
 
-// Debug builds keep their data under the working directory, so they need no root.
+// Debug builds use the working directory, which needs no root.
 const DATA_DIR: &str = if cfg!(debug_assertions) {
     "./data/virtual-hostd"
 } else {

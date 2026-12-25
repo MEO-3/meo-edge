@@ -1,60 +1,42 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use rstore::Store;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
-use crate::entity::Node;
-use crate::process::Processes;
+use crate::service::NodeService;
 use crate::store::init_store;
 use crate::{DB_FILE, SOCKET_PATH, cli};
 
-/// What the commands work on.
-pub struct State {
-    pub store: Store,
-    pub processes: Processes,
-}
-
-/// Starts the enabled nodes, then serves commands on the Unix socket until it fails.
+/// Starts the enabled nodes and serves commands on the Unix socket.
 pub async fn run(data_dir: &Path) -> hub::Result<()> {
     if !data_dir.join(DB_FILE).exists() {
         return Err("not set up yet; run `virtual-hostd init` first".into());
     }
-    let mut state = State {
-        store: init_store(data_dir)?,
-        processes: Processes::default(),
-    };
+    let mut nodes = NodeService::new(init_store(data_dir)?);
 
-    // A socket file left by a previous run makes bind fail.
+    // Remove the old socket file, or bind fails.
     let _ = std::fs::remove_file(SOCKET_PATH);
     let listener = UnixListener::bind(SOCKET_PATH)?;
 
-    for node in state.store.read_all::<Node>()? {
-        if node.enabled
-            && let Err(e) = state.processes.start(node.id)
-        {
-            eprintln!("node {}: {e}", node.id);
-        }
-    }
-
-    let state = Arc::new(Mutex::new(state));
+    nodes.start_enabled()?;
+    let nodes = Arc::new(Mutex::new(nodes));
     loop {
         let (stream, _) = listener.accept().await?;
-        tokio::spawn(serve(stream, state.clone()));
+        tokio::spawn(serve(stream, nodes.clone()));
     }
 }
 
-/// Answers each line a client sends, until it disconnects.
-async fn serve(stream: UnixStream, state: Arc<Mutex<State>>) -> std::io::Result<()> {
+/// Answers the commands of one client.
+async fn serve(stream: UnixStream, nodes: Arc<Mutex<NodeService>>) -> std::io::Result<()> {
     let (reader, mut writer) = stream.into_split();
     let mut lines = BufReader::new(reader).lines();
     while let Some(line) = lines.next_line().await? {
-        let state = state.clone();
-        // SQLite and stopping a node block, so commands run off the async workers.
+        let nodes = nodes.clone();
+        // Commands block, so use a blocking thread.
         let reply = tokio::task::spawn_blocking(move || {
             cli::handle(
-                &mut state.lock().unwrap_or_else(PoisonError::into_inner),
+                &mut nodes.lock().unwrap_or_else(PoisonError::into_inner),
                 &line,
             )
         })

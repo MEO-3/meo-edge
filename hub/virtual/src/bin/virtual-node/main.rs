@@ -8,7 +8,7 @@ async fn main() -> hub::Result<()> {
         .parse()?;
     println!("node {id} started");
 
-    // virtual-hostd holds the other end of stdin; it closes to stop the node, or when it dies.
+    // Run until virtual-hostd closes stdin.
     tokio::io::copy(&mut tokio::io::stdin(), &mut tokio::io::sink()).await?;
     println!("node {id} stopped");
     Ok(())
