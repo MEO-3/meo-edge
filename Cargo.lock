@@ -968,13 +968,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hub-addon-tailscale"
-version = "0.1.0"
-dependencies = [
- "hub",
-]
-
-[[package]]
 name = "hub-edge"
 version = "0.1.0"
 dependencies = [
@@ -1029,14 +1022,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "hub-integration-z2m"
+name = "hub-integration-tailscale"
 version = "0.1.0"
 dependencies = [
  "hub",
 ]
 
 [[package]]
-name = "hub-virtualedge"
+name = "hub-virtual"
 version = "0.1.0"
 dependencies = [
  "hub",
