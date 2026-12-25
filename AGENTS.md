@@ -19,7 +19,10 @@ the gateway plus the services on it. Cargo workspace (edition 2024, tokio).
 - `hub/edge` (crate `hub-edge`) — the hardware edge: `api` (Unix socket),
   `store` (SQLite `Persistence`), `transport` (bluer `Ble`, rmqtt `Broker`), binaries in
   `src/bin/<name>/main.rs`.
-- `hub/virtual` (crate `hub-virtual`) — the virtual hub: `api` (HTTP, MCP; stubs).
+- `hub/virtual` (crate `hub-virtual`) — the virtual hub: `api` (HTTP, MCP; stubs), binaries in
+  `src/bin/<name>/main.rs`.
+  - `virtual-hostd` — daemon and command line that runs the nodes; see `docs/virtual-hostd.md`.
+  - `virtual-node` — one virtual hub, run by `virtual-hostd`; stops when its stdin closes.
 - `hub-integration/<name>` — integrations, crate `hub-integration-<name>` (`meo`: provisioning,
   control and wire format; `esphome`, `ha`, `rogo`, `tailscale`).
 - `hub-addon/<name>` — addons, crate `hub-addon-<name>` (`analytics`, `flow`).
