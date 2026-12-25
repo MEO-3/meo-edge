@@ -6,7 +6,6 @@ use crate::store::init_store;
 
 /// Creates the data folder and the database.
 pub fn init(data_dir: &Path) -> hub::Result<()> {
-    // Owner-only, because the data is private.
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)

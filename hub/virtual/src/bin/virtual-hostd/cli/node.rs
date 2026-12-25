@@ -5,7 +5,6 @@ use uuid::Uuid;
 use crate::entity::{Node, NodeStatus};
 use crate::service::NodeService;
 
-// Same lengths as git.
 const SHORT_ID_LENGTH: usize = 7;
 const MIN_ID_LENGTH: usize = 4;
 
