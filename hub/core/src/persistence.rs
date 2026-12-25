@@ -10,8 +10,6 @@ pub trait Persistence: Send + Sync {
 
     fn get(&self, dev_id: Uuid) -> BoxFuture<'_, Result<Option<Device>>>;
 
-    fn find_by_mac<'a>(&'a self, mac_addr: &'a str) -> BoxFuture<'a, Result<Option<Device>>>;
-
     /// Adds or updates a device.
     fn upsert(&self, device: Device) -> BoxFuture<'_, Result<()>>;
 

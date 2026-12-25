@@ -8,11 +8,11 @@ use crate::persistence::Persistence;
 
 /// The hub's devices: the one entry point for reading and changing them.
 #[derive(Clone)]
-pub struct Registry {
+pub struct DeviceService {
     persistence: Arc<dyn Persistence>,
 }
 
-impl Registry {
+impl DeviceService {
     pub fn new(persistence: Arc<dyn Persistence>) -> Self {
         Self { persistence }
     }
@@ -29,13 +29,6 @@ impl Registry {
     /// Returns an error if the device cannot be read.
     pub async fn get(&self, dev_id: Uuid) -> Result<Option<Device>> {
         self.persistence.get(dev_id).await
-    }
-
-    /// # Errors
-    ///
-    /// Returns an error if the device cannot be read.
-    pub async fn find_by_mac(&self, mac_addr: &str) -> Result<Option<Device>> {
-        self.persistence.find_by_mac(mac_addr).await
     }
 
     /// Adds or updates a device.

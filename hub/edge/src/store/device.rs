@@ -1,5 +1,4 @@
-use hub::define::Source;
-use hub::entity::{Device, DeviceInfo};
+use hub::entity::{Device, DeviceInfo, DeviceSource};
 use rstore::StoreTable;
 use rusqlite::types::{Type, Value};
 
@@ -114,7 +113,7 @@ impl StoreTable for Row {
 
 // Enums are stored in their serde form (source as text, transport as its spec number),
 // so the database matches the wire format.
-fn source_value(source: Source) -> Value {
+fn source_value(source: DeviceSource) -> Value {
     match serde_json::to_value(source) {
         Ok(serde_json::Value::String(s)) => Value::Text(s),
         _ => Value::Null,

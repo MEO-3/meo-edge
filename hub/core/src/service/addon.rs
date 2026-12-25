@@ -6,11 +6,11 @@ use crate::addon::{Addon, Manifest};
 
 /// The addons registered with the hub, by id.
 #[derive(Clone, Default)]
-pub struct Registry {
+pub struct AddonService {
     addons: HashMap<&'static str, Arc<dyn Addon>>,
 }
 
-impl Registry {
+impl AddonService {
     /// # Errors
     ///
     /// Returns an error if an addon with the same id is already registered.

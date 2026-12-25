@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::Prop;
-use crate::define::ActType;
+use super::{ActType, DeviceProp};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -9,6 +8,6 @@ pub struct DeviceInfo {
     pub mac_addr: Option<String>,
     pub model: String,
     pub fw_version: String,
-    pub props: Vec<Prop>,
+    pub props: Vec<DeviceProp>,
     pub acts: Vec<ActType>,
 }

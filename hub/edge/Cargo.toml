@@ -8,6 +8,7 @@ default-run = "meo-edge"
 hub.workspace = true
 hub-integration-meo.workspace = true
 tokio.workspace = true
+async-trait.workspace = true
 axum.workspace = true
 rmqtt.workspace = true
 bluer.workspace = true

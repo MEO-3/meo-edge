@@ -5,17 +5,14 @@ use std::net::{IpAddr, UdpSocket};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Deserialize;
-use uuid::Uuid;
 
-use hub::define::{Source, Transport};
-use hub::entity::{Device, DeviceInfo};
-use hub::service::device::Registry;
+use hub::entity::Device;
+use hub::service::DeviceService;
 use hub::transport::ble::Ble;
 use hub::transport::ble::types::BleDevice;
 
 use crate::Result;
-use crate::define::{ProvisionMethod, ProvisionStatus};
-use crate::entity::DeviceProvision;
+use crate::entity::{DeviceProvision, ProvisionMethod, ProvisionStatus};
 
 /// Wi-Fi network a provisioned device joins.
 #[derive(Deserialize)]
@@ -27,7 +24,7 @@ pub struct WifiCredentials {
 /// Onboards devices onto the edge and tracks each session's progress by device address.
 pub struct Provisioner {
     ble: Option<Arc<dyn Ble>>,
-    devices: Registry,
+    devices: DeviceService,
     sessions: Mutex<HashMap<String, DeviceProvision>>,
     // Held for a whole session: there is one BLE adapter, and parallel GATT connections are
     // unreliable.
@@ -36,7 +33,7 @@ pub struct Provisioner {
 
 impl Provisioner {
     #[must_use]
-    pub fn new(devices: Registry, ble: Option<Arc<dyn Ble>>) -> Self {
+    pub fn new(devices: DeviceService, ble: Option<Arc<dyn Ble>>) -> Self {
         Self {
             ble,
             devices,
@@ -64,8 +61,8 @@ impl Provisioner {
             .cloned()
     }
 
-    /// Provisions the device at `addr` onto the Wi-Fi network in `credentials` and saves it; a
-    /// device already known by its MAC address keeps its id.
+    /// Provisions the device at `addr` onto the Wi-Fi network in `credentials` and saves it as a
+    /// new device.
     ///
     /// # Errors
     ///
@@ -99,7 +96,7 @@ impl Provisioner {
         let result: Result<Device> = async {
             let broker = local_ip()?;
             let progress = |status| self.update(addr, |session| session.status = status);
-            let info = match method {
+            let device = match method {
                 ProvisionMethod::Ble => {
                     ble::provision(self.ble()?, addr, credentials, broker, &progress).await?
                 }
@@ -107,7 +104,8 @@ impl Provisioner {
                     return Err("LAN provisioning is not supported yet".into());
                 }
             };
-            self.save(info).await
+            self.devices.insert(device.clone()).await?;
+            Ok(device)
         }
         .await;
 
@@ -122,26 +120,6 @@ impl Provisioner {
             }
         });
         result
-    }
-
-    async fn save(&self, info: DeviceInfo) -> Result<Device> {
-        let existing = match info.mac_addr.as_deref() {
-            Some(mac_addr) => self.devices.find_by_mac(mac_addr).await?,
-            None => None,
-        };
-        let device = match existing {
-            Some(device) => Device { info, ..device },
-            None => Device {
-                dev_id: Uuid::new_v4(),
-                name: None,
-                desc: None,
-                source: Source::Native,
-                transport_type: Transport::Lan,
-                info,
-            },
-        };
-        self.devices.insert(device.clone()).await?;
-        Ok(device)
     }
 
     fn ble(&self) -> Result<&dyn Ble> {

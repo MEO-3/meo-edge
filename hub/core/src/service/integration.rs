@@ -3,15 +3,15 @@ use std::sync::Arc;
 
 use crate::Result;
 use crate::integration::Integration;
-use crate::service::addon;
+use crate::service::AddonService;
 
 /// The integrations registered with the hub, by addon id.
 #[derive(Clone, Default)]
-pub struct Registry {
+pub struct IntegrationService {
     integrations: HashMap<&'static str, Arc<dyn Integration>>,
 }
 
-impl Registry {
+impl IntegrationService {
     /// Registers `integration`, and adds it to `addons` so its actions can be called.
     ///
     /// # Errors
@@ -20,7 +20,7 @@ impl Registry {
     pub fn register(
         &mut self,
         integration: Arc<dyn Integration>,
-        addons: &mut addon::Registry,
+        addons: &mut AddonService,
     ) -> Result<()> {
         addons.register(integration.clone())?;
         self.integrations

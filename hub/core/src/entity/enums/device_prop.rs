@@ -25,10 +25,12 @@ pub enum PropType {
     SoilMoisture = 31,
     Co2 = 32,
     Pm25 = 33,
+    Pm10 = 34,
 
     // Presence
     Motion = 40,
     Contact = 41,
+    Occupancy = 42,
 
     // Position
     Angle = 50,
@@ -44,4 +46,10 @@ pub enum PropType {
     Voltage = 71,
     Current = 72,
     Power = 73,
+    Frequency = 74,
+
+    // Safety
+    Smoke = 80,
+    Gas = 81,
+    WaterLeak = 82,
 }

@@ -4,4 +4,5 @@ use serde_repr::{Deserialize_repr, Serialize_repr};
 #[repr(u8)]
 pub enum ActType {
     Identify = 0,
+    Reboot = 1,
 }

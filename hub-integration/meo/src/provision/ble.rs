@@ -3,23 +3,29 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tracing::warn;
+use uuid::{Uuid, uuid};
 
-use hub::entity::DeviceInfo;
+use hub::entity::{Device, DeviceInfo, DeviceSource, DeviceTransport};
 use hub::transport::ble::Ble;
-use hub::transport::ble::types::{
-    BleDevice, DeviceParams, GattParams, GattWriteParams, ScanParams,
-};
+use hub::transport::ble::types::{BleDevice, Characteristic, ScanParams};
 use hub::transport::mqtt;
 
 use crate::Result;
-use crate::define::ProvisionStatus;
+use crate::entity::ProvisionStatus;
 use crate::provision::WifiCredentials;
 
 // GATT contract of the MEO firmware's provisioning service.
-const SERVICE: &str = "7f5a0000-0f23-4b6a-9f5e-3c2a9f7e0100";
-const NETWORK_CONFIG: &str = "7f5a0002-0f23-4b6a-9f5e-3c2a9f7e0100";
-const STATUS: &str = "7f5a0003-0f23-4b6a-9f5e-3c2a9f7e0100";
-const CAPABILITIES: &str = "7f5a0004-0f23-4b6a-9f5e-3c2a9f7e0100";
+const SERVICE: Uuid = uuid!("7f5a0000-0f23-4b6a-9f5e-3c2a9f7e0100");
+const NETWORK_CONFIG: Characteristic = characteristic(uuid!("7f5a0002-0f23-4b6a-9f5e-3c2a9f7e0100"));
+const STATUS: Characteristic = characteristic(uuid!("7f5a0003-0f23-4b6a-9f5e-3c2a9f7e0100"));
+const CAPABILITIES: Characteristic = characteristic(uuid!("7f5a0004-0f23-4b6a-9f5e-3c2a9f7e0100"));
+
+const fn characteristic(uuid: Uuid) -> Characteristic {
+    Characteristic {
+        service_uuid: SERVICE,
+        uuid,
+    }
+}
 
 // The firmware tries Wi-Fi for 15 s; the rest covers the BLE round trips.
 const JOIN_TIMEOUT: Duration = Duration::from_secs(30);
@@ -28,6 +34,7 @@ const STATUS_POLL: Duration = Duration::from_millis(500);
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct NetworkConfig<'a> {
+    dev_id: Uuid,
     ssid: &'a str,
     password: &'a str,
     broker_host: String,
@@ -42,31 +49,28 @@ struct Status {
 
 pub async fn scan(central: &dyn Ble) -> Result<Vec<BleDevice>> {
     let params = ScanParams {
-        service_uuid: Some(SERVICE.to_string()),
+        service_uuid: Some(SERVICE),
         ..ScanParams::default()
     };
     central.scan(params).await
 }
 
-/// Reads the device's info, sends it the Wi-Fi `credentials` and `broker`, and waits until it
-/// joins.
+/// Reads the device's info, sends it a new id, the Wi-Fi `credentials` and `broker`, and waits until
+/// it joins. The returned device is not saved yet.
 pub async fn provision(
     central: &dyn Ble,
     addr: &str,
     credentials: &WifiCredentials,
     broker: IpAddr,
     progress: &(dyn Fn(ProvisionStatus) + Sync),
-) -> Result<DeviceInfo> {
+) -> Result<Device> {
     progress(ProvisionStatus::Connecting);
-    let device = DeviceParams {
-        address: addr.to_string(),
-    };
-    central.connect(device.clone()).await?;
+    central.connect(addr).await?;
 
     let result = join(central, addr, credentials, broker, progress).await;
 
     // Disconnect whether or not the steps succeeded, so the device can be retried.
-    if let Err(error) = central.disconnect(device).await {
+    if let Err(error) = central.disconnect(addr).await {
         warn!("ble disconnect failed address={addr}: {error}");
     }
     result
@@ -78,37 +82,38 @@ async fn join(
     credentials: &WifiCredentials,
     broker: IpAddr,
     progress: &(dyn Fn(ProvisionStatus) + Sync),
-) -> Result<DeviceInfo> {
+) -> Result<Device> {
     progress(ProvisionStatus::ReadingInfo);
-    let info: DeviceInfo =
-        serde_json::from_str(&read_characteristic(central, addr, CAPABILITIES).await?)?;
+    let info: DeviceInfo = serde_json::from_slice(&central.read(addr, CAPABILITIES).await?)?;
+    let device = Device {
+        dev_id: Uuid::new_v4(),
+        name: None,
+        desc: None,
+        source: DeviceSource::Native,
+        transport_type: DeviceTransport::Lan,
+        info,
+    };
 
     progress(ProvisionStatus::JoiningNetwork);
     let config = NetworkConfig {
+        dev_id: device.dev_id,
         ssid: &credentials.ssid,
         password: &credentials.password,
         broker_host: broker.to_string(),
         broker_port: mqtt::PORT,
     };
     central
-        .write(GattWriteParams {
-            address: addr.to_string(),
-            service_uuid: SERVICE.to_string(),
-            characteristic_uuid: NETWORK_CONFIG.to_string(),
-            encoding: None,
-            value: serde_json::to_string(&config)?,
-        })
+        .write(addr, NETWORK_CONFIG, &serde_json::to_vec(&config)?)
         .await?;
 
     wait_joined(central, addr).await?;
-    Ok(info)
+    Ok(device)
 }
 
 async fn wait_joined(central: &dyn Ble, addr: &str) -> Result<()> {
     let deadline = Instant::now() + JOIN_TIMEOUT;
     while Instant::now() < deadline {
-        let status: Status =
-            serde_json::from_str(&read_characteristic(central, addr, STATUS).await?)?;
+        let status: Status = serde_json::from_slice(&central.read(addr, STATUS).await?)?;
         match status.state.as_str() {
             "connected" => return Ok(()),
             "failed" => {
@@ -121,20 +126,4 @@ async fn wait_joined(central: &dyn Ble, addr: &str) -> Result<()> {
         }
     }
     Err("timed out waiting for the device to join Wi-Fi".into())
-}
-
-async fn read_characteristic(
-    central: &dyn Ble,
-    addr: &str,
-    characteristic: &str,
-) -> Result<String> {
-    let value = central
-        .read(GattParams {
-            address: addr.to_string(),
-            service_uuid: SERVICE.to_string(),
-            characteristic_uuid: characteristic.to_string(),
-            encoding: None,
-        })
-        .await?;
-    Ok(value.value)
 }

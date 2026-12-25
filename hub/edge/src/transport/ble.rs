@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use bluer::gatt::remote::Characteristic;
+use bluer::gatt::remote;
 use bluer::{
     Adapter, AdapterEvent, Address, Device, DiscoveryFilter, DiscoveryTransport, Session, Uuid,
 };
@@ -11,27 +11,43 @@ use futures_util::future::BoxFuture;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
 
-use hub::transport::ble::types::{
-    AdapterStatus, BleDevice, DeviceParams, GattParams, GattValue, GattWriteParams, ScanParams,
-    decode_value, encode_value,
-};
-use hub::transport::ble::{Ble, Result};
+use hub::Result;
+use hub::transport::ble::Ble;
+use hub::transport::ble::types::{BleDevice, Characteristic, ScanParams};
+use serde::Serialize;
 use tracing::{debug, info, warn};
 
 const CONNECT_ATTEMPTS: u32 = 3;
 const SERVICES_RESOLVED_TIMEOUT: Duration = Duration::from_secs(10);
 const SERVICES_RESOLVED_POLL: Duration = Duration::from_millis(100);
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdapterStatus {
+    pub available: bool,
+    pub name: Option<String>,
+    pub powered: bool,
+    pub discovering: bool,
+}
+
+/// A value a device sent for a subscribed characteristic.
+#[derive(Clone, Debug)]
+pub struct Notification {
+    pub address: String,
+    pub characteristic: Characteristic,
+    pub value: Vec<u8>,
+}
+
 pub struct Central {
     // GATT notifications flow out through this channel to whoever owns the receiver.
-    events: UnboundedSender<GattValue>,
-    // Live notify-forwarder tasks keyed by (address, characteristicUuid).
-    subscriptions: Mutex<HashMap<(String, String), JoinHandle<()>>>,
+    events: UnboundedSender<Notification>,
+    // Live notify-forwarder tasks.
+    subscriptions: Mutex<HashMap<(String, Characteristic), JoinHandle<()>>>,
 }
 
 impl Central {
     #[must_use]
-    pub fn new(events: UnboundedSender<GattValue>) -> Self {
+    pub fn new(events: UnboundedSender<Notification>) -> Self {
         Self {
             events,
             subscriptions: Mutex::new(HashMap::new()),
@@ -76,15 +92,13 @@ impl Central {
     ///
     /// # Errors
     ///
-    /// Returns an error if `service_uuid` is not a valid UUID, there is no adapter, or discovery
-    /// fails.
+    /// Returns an error if there is no adapter or discovery fails.
     pub async fn start_scan(&self, params: ScanParams) -> Result<Vec<BleDevice>> {
-        let timeout = Duration::from_millis(params.timeout_ms.unwrap_or(8_000));
-        let name_prefix = params.name_prefix;
-        let service_uuid = match params.service_uuid.as_deref() {
-            Some(value) if !value.is_empty() => Some(value.parse::<Uuid>()?),
-            _ => None,
-        };
+        let ScanParams {
+            timeout,
+            name_prefix,
+            service_uuid,
+        } = params;
         let adapter = self.adapter().await?;
 
         if !adapter.is_powered().await? {
@@ -161,24 +175,21 @@ impl Central {
     ///
     /// Returns an error if the address is invalid, every connect attempt fails, or the services
     /// do not resolve in time.
-    pub async fn connect(&self, params: DeviceParams) -> Result<BleDevice> {
+    pub async fn connect(&self, address: &str) -> Result<BleDevice> {
         let adapter = self.adapter().await?;
-        let device = Self::device(&adapter, &params.address)?;
+        let device = Self::device(&adapter, address)?;
 
         if device.is_connected().await? {
-            debug!("already connected address={}", params.address);
+            debug!("already connected address={address}");
         } else {
-            self.connect_with_retry(&device, &params.address).await?;
+            self.connect_with_retry(&device, address).await?;
         }
 
-        self.await_services_resolved(&device, &params.address)
-            .await?;
+        self.await_services_resolved(&device, address).await?;
 
-        let address = params.address.parse::<Address>()?;
-        match self.read_device(&adapter, address, None, None).await? {
-            Some(ble_device) => Ok(ble_device),
-            None => Err(format!("device not found after connect: {}", params.address).into()),
-        }
+        self.read_device(&adapter, address.parse()?, None, None)
+            .await?
+            .ok_or_else(|| format!("device not found after connect: {address}").into())
     }
 
     /// Drops the device's subscriptions and disconnects it.
@@ -186,68 +197,61 @@ impl Central {
     /// # Errors
     ///
     /// Returns an error if there is no adapter, the address is invalid, or the disconnect fails.
-    pub async fn disconnect(&self, params: DeviceParams) -> Result<()> {
-        self.drop_subscriptions(&params.address);
+    pub async fn disconnect(&self, address: &str) -> Result<()> {
+        self.drop_subscriptions(address);
 
         let adapter = self.adapter().await?;
-        let device = Self::device(&adapter, &params.address)?;
+        let device = Self::device(&adapter, address)?;
         if device.is_connected().await? {
             device.disconnect().await?;
         }
-        info!("disconnected address={}", params.address);
+        info!("disconnected address={address}");
         Ok(())
     }
 
-    /// Reads a characteristic, encoded per `params.encoding`.
+    /// Reads a characteristic.
     ///
     /// # Errors
     ///
-    /// Returns an error if the device, service or characteristic is not found, the read fails,
-    /// or the encoding is not supported.
-    pub async fn read(&self, params: GattParams) -> Result<GattValue> {
+    /// Returns an error if the device, service or characteristic is not found, or the read fails.
+    pub async fn read(&self, address: &str, characteristic: Characteristic) -> Result<Vec<u8>> {
         let adapter = self.adapter().await?;
-        let device = Self::device(&adapter, &params.address)?;
-        let characteristic = self
-            .find_characteristic(&device, &params.service_uuid, &params.characteristic_uuid)
+        let device = Self::device(&adapter, address)?;
+        let value = self
+            .find_characteristic(&device, characteristic)
+            .await?
+            .read()
             .await?;
-
-        let bytes = characteristic.read().await?;
-        let (encoding, value) = encode_value(&bytes, params.encoding.as_deref())?;
         debug!(
-            "gatt read address={} characteristic={} bytes={}",
-            params.address,
-            params.characteristic_uuid,
-            bytes.len()
+            "gatt read address={address} characteristic={} bytes={}",
+            characteristic.uuid,
+            value.len()
         );
-        Ok(GattValue {
-            address: params.address,
-            service_uuid: params.service_uuid,
-            characteristic_uuid: params.characteristic_uuid,
-            encoding,
-            value,
-        })
+        Ok(value)
     }
 
-    /// Writes a value, decoded per `params.encoding`, to a characteristic.
+    /// Writes a value to a characteristic.
     ///
     /// # Errors
     ///
-    /// Returns an error if the device, service or characteristic is not found, the value does
-    /// not decode, or the write fails.
-    pub async fn write(&self, params: GattWriteParams) -> Result<()> {
+    /// Returns an error if the device, service or characteristic is not found, or the write
+    /// fails.
+    pub async fn write(
+        &self,
+        address: &str,
+        characteristic: Characteristic,
+        value: &[u8],
+    ) -> Result<()> {
         let adapter = self.adapter().await?;
-        let device = Self::device(&adapter, &params.address)?;
-        let characteristic = self
-            .find_characteristic(&device, &params.service_uuid, &params.characteristic_uuid)
+        let device = Self::device(&adapter, address)?;
+        self.find_characteristic(&device, characteristic)
+            .await?
+            .write(value)
             .await?;
-
-        let bytes = decode_value(&params.value, params.encoding.as_deref())?;
-        characteristic.write(&bytes).await?;
         debug!(
-            "gatt write address={} characteristic={} bytes={}",
-            params.address,
-            params.characteristic_uuid,
-            bytes.len()
+            "gatt write address={address} characteristic={} bytes={}",
+            characteristic.uuid,
+            value.len()
         );
         Ok(())
     }
@@ -262,48 +266,41 @@ impl Central {
     /// # Panics
     ///
     /// Panics if the subscriptions lock is poisoned.
-    pub async fn subscribe(&self, params: GattParams) -> Result<()> {
+    pub async fn subscribe(&self, address: &str, characteristic: Characteristic) -> Result<()> {
         let adapter = self.adapter().await?;
-        let device = Self::device(&adapter, &params.address)?;
-        let characteristic = self
-            .find_characteristic(&device, &params.service_uuid, &params.characteristic_uuid)
-            .await?;
+        let device = Self::device(&adapter, address)?;
+        let remote = self.find_characteristic(&device, characteristic).await?;
 
-        let mut stream = Box::pin(characteristic.notify().await?);
+        let mut stream = Box::pin(remote.notify().await?);
         let events = self.events.clone();
-        let address = params.address.clone();
-        let service_uuid = params.service_uuid.clone();
-        let characteristic_uuid = params.characteristic_uuid.clone();
-        let encoding = params.encoding.clone();
+        let key = (address.to_string(), characteristic);
+        let address = address.to_string();
 
-        // The task owns the characteristic (and with it the session), keeping
+        // The task owns the remote characteristic (and with it the session), keeping
         // the notify stream alive until the device disconnects, the stream
         // ends, or an unsubscribe/disconnect aborts it.
         let handle = tokio::spawn(async move {
-            let _characteristic = characteristic;
-            while let Some(bytes) = stream.next().await {
-                let (encoding, value) = match encode_value(&bytes, encoding.as_deref()) {
-                    Ok(encoded) => encoded,
-                    Err(error) => {
-                        warn!("notification encode failed: {error}");
-                        continue;
-                    }
-                };
-                let payload = GattValue {
+            let _remote = remote;
+            while let Some(value) = stream.next().await {
+                let notification = Notification {
                     address: address.clone(),
-                    service_uuid: service_uuid.clone(),
-                    characteristic_uuid: characteristic_uuid.clone(),
-                    encoding,
+                    characteristic,
                     value,
                 };
-                if events.send(payload).is_err() {
+                if events.send(notification).is_err() {
                     break;
                 }
             }
-            debug!("notify stream ended address={address} characteristic={characteristic_uuid}");
+            debug!(
+                "notify stream ended address={address} characteristic={}",
+                characteristic.uuid
+            );
         });
 
-        let key = (params.address.clone(), params.characteristic_uuid.clone());
+        info!(
+            "subscribed address={} characteristic={}",
+            key.0, characteristic.uuid
+        );
         if let Some(previous) = self
             .subscriptions
             .lock()
@@ -312,11 +309,6 @@ impl Central {
         {
             previous.abort();
         }
-
-        info!(
-            "subscribed address={} characteristic={}",
-            params.address, params.characteristic_uuid
-        );
         Ok(())
     }
 
@@ -329,28 +321,25 @@ impl Central {
     /// # Panics
     ///
     /// Panics if the subscriptions lock is poisoned.
-    pub fn unsubscribe(&self, params: &GattParams) -> Result<()> {
-        let key = (params.address.clone(), params.characteristic_uuid.clone());
+    pub fn unsubscribe(&self, address: &str, characteristic: Characteristic) -> Result<()> {
         let removed = self
             .subscriptions
             .lock()
             .expect("subscriptions lock poisoned")
-            .remove(&key);
-        match removed {
-            Some(handle) => {
-                handle.abort();
-                info!(
-                    "unsubscribed address={} characteristic={}",
-                    params.address, params.characteristic_uuid
-                );
-                Ok(())
-            }
-            None => Err(format!(
-                "no subscription for address={} characteristic={}",
-                params.address, params.characteristic_uuid
+            .remove(&(address.to_string(), characteristic));
+        let Some(handle) = removed else {
+            return Err(format!(
+                "no subscription for address={address} characteristic={}",
+                characteristic.uuid
             )
-            .into()),
-        }
+            .into());
+        };
+        handle.abort();
+        info!(
+            "unsubscribed address={address} characteristic={}",
+            characteristic.uuid
+        );
+        Ok(())
     }
 
     async fn adapter(&self) -> Result<Adapter> {
@@ -366,7 +355,7 @@ impl Central {
     // BlueZ LE connects abort spuriously (le-connection-abort-by-local); a few
     // attempts is the standard workaround.
     async fn connect_with_retry(&self, device: &Device, address: &str) -> Result<()> {
-        let mut last_error: Option<Box<dyn std::error::Error + Send + Sync>> = None;
+        let mut last_error: Option<hub::Error> = None;
         for attempt in 1..=CONNECT_ATTEMPTS {
             info!("connecting address={address} attempt={attempt}/{CONNECT_ATTEMPTS}");
             match device.connect().await {
@@ -395,25 +384,20 @@ impl Central {
     async fn find_characteristic(
         &self,
         device: &Device,
-        service_uuid: &str,
-        characteristic_uuid: &str,
-    ) -> Result<Characteristic> {
-        let service_uuid = service_uuid.parse::<Uuid>()?;
-        let characteristic_uuid = characteristic_uuid.parse::<Uuid>()?;
-
+        Characteristic { service_uuid, uuid }: Characteristic,
+    ) -> Result<remote::Characteristic> {
         for service in device.services().await? {
             if service.uuid().await? != service_uuid {
                 continue;
             }
             for characteristic in service.characteristics().await? {
-                if characteristic.uuid().await? == characteristic_uuid {
+                if characteristic.uuid().await? == uuid {
                     return Ok(characteristic);
                 }
             }
-            return Err(format!(
-                "characteristic {characteristic_uuid} not found in service {service_uuid}"
-            )
-            .into());
+            return Err(
+                format!("characteristic {uuid} not found in service {service_uuid}").into(),
+            );
         }
         Err(format!("service {service_uuid} not found on device").into())
     }
@@ -485,10 +469,7 @@ impl Central {
             return Ok(None);
         }
 
-        let mut service_uuids: Vec<String> = service_uuids_set
-            .into_iter()
-            .map(|uuid| uuid.to_string())
-            .collect();
+        let mut service_uuids: Vec<Uuid> = service_uuids_set.into_iter().collect();
         service_uuids.sort();
 
         Ok(Some(BleDevice {
@@ -508,19 +489,28 @@ impl Ble for Central {
         Box::pin(self.start_scan(params))
     }
 
-    fn connect(&self, params: DeviceParams) -> BoxFuture<'_, Result<BleDevice>> {
-        Box::pin(Central::connect(self, params))
+    fn connect<'a>(&'a self, address: &'a str) -> BoxFuture<'a, Result<BleDevice>> {
+        Box::pin(Central::connect(self, address))
     }
 
-    fn disconnect(&self, params: DeviceParams) -> BoxFuture<'_, Result<()>> {
-        Box::pin(Central::disconnect(self, params))
+    fn disconnect<'a>(&'a self, address: &'a str) -> BoxFuture<'a, Result<()>> {
+        Box::pin(Central::disconnect(self, address))
     }
 
-    fn read(&self, params: GattParams) -> BoxFuture<'_, Result<GattValue>> {
-        Box::pin(Central::read(self, params))
+    fn read<'a>(
+        &'a self,
+        address: &'a str,
+        characteristic: Characteristic,
+    ) -> BoxFuture<'a, Result<Vec<u8>>> {
+        Box::pin(Central::read(self, address, characteristic))
     }
 
-    fn write(&self, params: GattWriteParams) -> BoxFuture<'_, Result<()>> {
-        Box::pin(Central::write(self, params))
+    fn write<'a>(
+        &'a self,
+        address: &'a str,
+        characteristic: Characteristic,
+        value: &'a [u8],
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(Central::write(self, address, characteristic, value))
     }
 }

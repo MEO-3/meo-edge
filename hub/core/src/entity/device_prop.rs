@@ -1,12 +1,12 @@
 use serde::{Deserialize, Serialize};
 
-use crate::define::PropType;
+use super::PropType;
 
 /// A device property: its type and access mask, `[type, access]` on the wire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Prop(pub PropType, pub u8);
+pub struct DeviceProp(pub PropType, pub u8);
 
-impl Prop {
+impl DeviceProp {
     const WRITE: u8 = 2;
 
     #[must_use]
