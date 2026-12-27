@@ -24,7 +24,6 @@ pub fn list(nodes: &mut NodeService) -> hub::Result<String> {
             NodeStatus::Running => "running",
             NodeStatus::Failed => "failed",
         };
-        // Name last, because names may contain spaces.
         writeln!(reply, "{} {status} {}", short(node.id), node.name)?;
     }
     Ok(reply)
@@ -52,7 +51,6 @@ fn short(id: Uuid) -> String {
     id.to_string()[..SHORT_ID_LENGTH].into()
 }
 
-/// Finds a node by the start of the node id.
 fn find(nodes: &NodeService, prefix: &str) -> hub::Result<Node> {
     if prefix.len() < MIN_ID_LENGTH {
         return Err(format!("give at least {MIN_ID_LENGTH} characters of the id").into());
@@ -60,7 +58,6 @@ fn find(nodes: &NodeService, prefix: &str) -> hub::Result<Node> {
     let mut found = nodes.list()?;
     found.retain(|node| node.id.to_string().starts_with(prefix));
     if found.len() > 1 {
-        // Show full ids, because the short ones look the same.
         let ids: Vec<_> = found.iter().map(|node| node.id.to_string()).collect();
         return Err(format!("ambiguous id: {}", ids.join(", ")).into());
     }

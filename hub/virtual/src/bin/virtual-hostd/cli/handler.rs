@@ -1,7 +1,6 @@
 use super::node;
 use crate::service::NodeService;
 
-/// Runs a command and returns the text to print.
 pub fn handle(nodes: &mut NodeService, line: &str) -> String {
     let (command, argument) = line.split_once(' ').unwrap_or((line, ""));
     let argument = argument.trim();

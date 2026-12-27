@@ -11,7 +11,6 @@ use crate::entity::{Node, NodeStatus};
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 const STOP_POLL: Duration = Duration::from_millis(20);
 
-/// Manages nodes and `virtual-node` processes.
 pub struct NodeService {
     store: Store,
     processes: HashMap<Uuid, Child>,
@@ -50,7 +49,6 @@ impl NodeService {
         }
     }
 
-    /// Creates a stopped node.
     pub fn create(&self, name: &str) -> hub::Result<Node> {
         let node = Node {
             id: Uuid::new_v4(),
@@ -61,21 +59,18 @@ impl NodeService {
         Ok(node)
     }
 
-    /// Enables a node and starts the process.
     pub fn start(&mut self, mut node: Node) -> hub::Result<()> {
         node.enabled = true;
         self.store.upsert(&node)?;
         self.start_process(node.id)
     }
 
-    /// Disables a node and stops the process.
     pub fn stop(&mut self, mut node: Node) -> hub::Result<()> {
         node.enabled = false;
         self.store.upsert(&node)?;
         self.stop_process(node.id)
     }
 
-    /// Deletes a stopped node.
     pub fn delete(&self, node: &Node) -> hub::Result<()> {
         if node.enabled {
             return Err("stop the node first".into());
@@ -96,7 +91,6 @@ impl NodeService {
             return Ok(());
         }
         let program = std::env::current_exe()?.with_file_name("virtual-node");
-        // Pipe stdin, so the node stops when the daemon stops or crashes.
         let child = Command::new(&program)
             .arg(id.to_string())
             .stdin(Stdio::piped())
@@ -110,10 +104,8 @@ impl NodeService {
         let Some(mut child) = self.processes.remove(&id) else {
             return Ok(());
         };
-        // Closing stdin tells the node to stop.
         drop(child.stdin.take());
 
-        // Kill the node after the timeout.
         let deadline = Instant::now() + STOP_TIMEOUT;
         while child.try_wait()?.is_none() {
             if Instant::now() > deadline {

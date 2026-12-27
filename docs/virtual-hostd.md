@@ -25,6 +25,7 @@ Run these from another terminal while the daemon is running. `init` and `version
 | `virtual-hostd start <id>` | Starts a node; it also starts with the daemon from then on |
 | `virtual-hostd stop <id>` | Stops a node |
 | `virtual-hostd delete <id>` | Deletes a stopped node |
+| `virtual-hostd shutdown` | Stops the daemon and its nodes |
 | `virtual-hostd health` | Prints `ok` if the daemon is running |
 | `virtual-hostd version` | Prints the version |
 
