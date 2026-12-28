@@ -3,43 +3,20 @@
 import asyncio
 import os
 import signal
-import socket
 import struct
 import subprocess
 import sys
 import tempfile
 import time
-import tomllib
-import uuid
 from pathlib import Path
 
 HOSTD = Path(__file__).resolve().parents[4] / "target/debug/virtual-hostd"
-MQTT_PORT = 1883
-MQTT_WS_PORT = 8083
 
 NODES = 30
-PROXIES = 100
-WS_PROXIES = 20
-MESSAGES = 100
-MESSAGE_INTERVAL = 0.02
-PINGS = 5
-PING_INTERVAL = 5
-KEEPALIVE = 15
 SETTLE_TIME = 1
 TEST_TIMEOUT = 100
 
-CONNECT, PUBLISH, SUBSCRIBE, PINGREQ, PINGRESP = 0x10, 0x30, 0x82, 0xC0, 0xD0
-RETAIN = 0x01
-PROTOCOL_LEVEL = 4
-USERNAME, PASSWORD, WILL_RETAIN, WILL, CLEAN_SESSION = 0x80, 0x40, 0x20, 0x04, 0x02
-CONNECT_FLAGS = USERNAME | PASSWORD | WILL_RETAIN | WILL | CLEAN_SESSION
-ACCEPTED, BAD_LOGIN = 0, 4
-
-WS_HANDSHAKE = (
-    b"GET /mqtt HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\n"
-    b"Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
-    b"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: mqtt\r\n\r\n"
-)
+CONNECT, CONNACK, PUBLISH, SUBSCRIBE, SUBACK = 0x10, 0x20, 0x30, 0x82, 0x90
 
 failures = 0
 
@@ -54,110 +31,74 @@ def field(data):
     return struct.pack(">H", len(data)) + data
 
 
-def packet(header, body=b""):
-    length, encoded = len(body), b""
-    while True:
-        length, digit = divmod(length, 128)
-        encoded += bytes([digit | (0x80 if length else 0)])
-        if not length:
-            return bytes([header]) + encoded + body
+def read_field(data):
+    (size,) = struct.unpack(">H", data[:2])
+    return data[2 : 2 + size].decode(), data[2 + size :]
 
 
-class Proxy:
-    def __init__(self, password, websocket=False, proxy_id=None):
-        self.password = password
-        self.websocket = websocket
-        self.id = proxy_id or str(uuid.uuid4())
-        self.state_topic = f"meo/v1/proxy/{self.id}/state".encode()
-        self.request_topic = f"meo/v1/proxy/{self.id}/zigbee/req".encode()
-        self.buffer = b""
-        self.received = []
-        self.foreign = 0
-        self.pongs = 0
-        self.closed = False
+async def wait_until(condition):
+    for _ in range(50):
+        if condition():
+            return True
+        await asyncio.sleep(0.1)
+    return False
 
-    async def connect(self):
-        port = MQTT_WS_PORT if self.websocket else MQTT_PORT
-        self.reader, self.writer = await asyncio.open_connection("127.0.0.1", port)
-        if self.websocket:
-            self.writer.write(WS_HANDSHAKE)
-            await self.reader.readuntil(b"\r\n\r\n")
-        login = field(b"proxy") + field(self.password.encode())
-        will = field(self.state_topic) + field(b'{"online":false}')
-        options = bytes([PROTOCOL_LEVEL, CONNECT_FLAGS]) + struct.pack(">H", KEEPALIVE)
-        body = field(b"MQTT") + options + field(self.id.encode()) + will + login
-        self.send(packet(CONNECT, body))
-        _, reply = await asyncio.wait_for(self.receive(), 10)
-        return reply[1]
 
-    async def join(self):
-        code = await self.connect()
-        if code != ACCEPTED:
-            return code
-        self.send(packet(SUBSCRIBE, b"\0\1" + field(self.request_topic) + b"\0"))
-        _, reply = await asyncio.wait_for(self.receive(), 10)
-        self.publish(self.state_topic, b'{"online":true}', RETAIN)
-        self.listener = asyncio.create_task(self.listen())
-        return reply[2]
+class Broker:
+    """Accepts nodes and records what they subscribe to; routes nothing."""
 
-    def publish(self, topic, payload, flags=0):
-        self.send(packet(PUBLISH | flags, field(topic) + payload))
+    def __init__(self):
+        self.links = {}
+        self.topics = {}
 
-    def send(self, data):
-        if self.websocket:
-            size = len(data)
-            length = bytes([0x80 | size]) if size < 126 else b"\xfe" + struct.pack(">H", size)
-            data = b"\x82" + length + bytes(4) + data
-        self.writer.write(data)
+    async def start(self):
+        self.server = await asyncio.start_server(self.serve, "127.0.0.1", 0)
+        return self.server.sockets[0].getsockname()[1]
 
-    async def receive(self):
-        header = (await self.read(1))[0]
+    async def serve(self, reader, writer):
+        node_id = None
+        try:
+            while True:
+                header, body = await self.receive(reader)
+                if header == CONNECT:
+                    # Skips the protocol name, level, flags and keepalive.
+                    node_id, _ = read_field(body[10:])
+                    writer.write(bytes([CONNACK, 2, 0, 0]))
+                elif header == SUBSCRIBE:
+                    packet_id, rest, topics = body[:2], body[2:], []
+                    while rest:
+                        topic, rest = read_field(rest)
+                        topics.append(topic)
+                        rest = rest[1:]
+                    writer.write(bytes([SUBACK, 2 + len(topics)]) + packet_id + bytes(len(topics)))
+                    self.topics[node_id] = topics
+                    self.links[node_id] = writer
+        except (EOFError, ConnectionError):
+            if self.links.get(node_id) is writer:
+                del self.links[node_id]
+        finally:
+            writer.close()
+
+    async def receive(self, reader):
+        header = (await reader.readexactly(1))[0]
         length, scale = 0, 1
         while True:
-            digit = (await self.read(1))[0]
+            digit = (await reader.readexactly(1))[0]
             length += (digit & 0x7F) * scale
             scale *= 128
             if digit < 0x80:
-                return header, await self.read(length)
+                return header, await reader.readexactly(length)
 
-    async def read(self, size):
-        if not self.websocket:
-            return await self.reader.readexactly(size)
-        while len(self.buffer) < size:
-            opcode, length = await self.reader.readexactly(2)
-            if opcode & 0x0F == 8:
-                raise EOFError
-            if length == 126:
-                (length,) = struct.unpack(">H", await self.reader.readexactly(2))
-            self.buffer += await self.reader.readexactly(length)
-        data, self.buffer = self.buffer[:size], self.buffer[size:]
-        return data
-
-    async def listen(self):
-        try:
-            while True:
-                header, body = await self.receive()
-                if header & 0xF0 == PUBLISH:
-                    (size,) = struct.unpack(">H", body[:2])
-                    topic, payload = body[2 : 2 + size], body[2 + size :]
-                    number, sent_at = payload.split()
-                    self.foreign += topic != self.request_topic
-                    self.received.append((int(number), time.perf_counter() - float(sent_at)))
-                elif header == PINGRESP:
-                    self.pongs += 1
-        except (EOFError, ConnectionError):
-            self.closed = True
-
-    async def send_messages(self):
-        for number in range(MESSAGES):
-            self.publish(self.request_topic, b"%d %f" % (number, time.perf_counter()))
-            await self.writer.drain()
-            await asyncio.sleep(MESSAGE_INTERVAL)
+    def publish(self, node_id, topic, payload):
+        body = field(topic.encode()) + payload
+        assert len(body) < 128
+        self.links[node_id].write(bytes([PUBLISH, len(body)]) + body)
 
 
 class Daemon:
-    def __init__(self, folder):
+    def __init__(self, folder, env):
         self.folder = folder
+        self.env = env
         self.log = folder / "daemon.log"
         self.process = None
 
@@ -169,7 +110,9 @@ class Daemon:
 
     def start(self):
         with open(self.log, "a") as log:
-            self.process = subprocess.Popen([HOSTD], cwd=self.folder, stdout=log, stderr=log)
+            self.process = subprocess.Popen(
+                [HOSTD], cwd=self.folder, env=self.env, stdout=log, stderr=log
+            )
         for _ in range(100):
             if self.process.poll() is not None:
                 break
@@ -187,9 +130,8 @@ class Daemon:
             self.process.kill()
             self.process.wait()
 
-    def password(self):
-        conf = (self.folder / "data/virtual-hostd/mqtt.toml").read_text()
-        return tomllib.loads(conf)["password"]
+    async def logged(self, text, count=1):
+        return await wait_until(lambda: self.log.read_text().count(text) >= count)
 
     def nodes(self, status):
         lines = [line.split() for line in self.cli("list").splitlines()]
@@ -210,11 +152,6 @@ def memory_mb(pid):
     return int(status.split("VmRSS:")[1].split()[0]) / 1024
 
 
-def cpu_seconds(pid):
-    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
-    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
-
-
 def check_nodes(daemon):
     ids = [daemon.cli("create", f"hub {i}") for i in range(NODES)]
     check(f"create {NODES} nodes", daemon.counts() == (0, NODES, 0))
@@ -222,54 +159,34 @@ def check_nodes(daemon):
         daemon.cli("start", node_id)
     running = daemon.counts() == (NODES, 0, 0) and len(daemon.node_pids()) == NODES
     check(f"start {NODES} nodes", running)
-    return ids
 
 
-async def join_proxies(password, ids):
-    proxies = [Proxy(password, i < WS_PROXIES, proxy_id) for i, proxy_id in enumerate(ids)]
-    started = time.perf_counter()
-    codes = await asyncio.gather(*(proxy.join() for proxy in proxies), return_exceptions=True)
-    elapsed = (time.perf_counter() - started) * 1000
-    errors = [repr(code) for code in codes if code != ACCEPTED]
-    check(f"{PROXIES} proxies join", not errors, f"in {elapsed:.0f} ms")
-    if errors:
-        sys.exit(f"proxies could not join: {errors[:3]}")
-    return proxies
+async def check_node_link(daemon, broker):
+    check("every node connects", await wait_until(lambda: len(broker.links) == NODES))
+    own = all(
+        topic.startswith(f"meo/v1/node/{node_id}/")
+        for node_id, topics in broker.topics.items()
+        for topic in topics
+    )
+    check("nodes subscribe to their own topics only", own)
+
+    node_id = next(iter(broker.links))
+    topic = f"meo/v1/node/{node_id}/proxy/7/state"
+    online, offline = (f"node {node_id}: proxy 7 is {state}" for state in ("online", "offline"))
+    broker.publish(node_id, topic, b'{"online":true}')
+    check("a node sees its proxy come online", await daemon.logged(online))
+    broker.publish(node_id, topic, b'{"online":false}')
+    check("a node sees its proxy go offline", await daemon.logged(offline))
+
+    lost = broker.links.pop(node_id)
+    lost.transport.abort()
+    check("a node reconnects and subscribes", await wait_until(lambda: node_id in broker.links))
+    broker.publish(node_id, topic, b'{"online":true}')
+    check("a reconnected node sees its proxy", await daemon.logged(online, 2))
 
 
-async def check_messages(daemon, proxies):
-    pid = daemon.process.pid
-    cpu, started = cpu_seconds(pid), time.perf_counter()
-    await asyncio.gather(*(proxy.send_messages() for proxy in proxies))
-    elapsed = time.perf_counter() - started
-    cpu = cpu_seconds(pid) - cpu
-    await asyncio.sleep(SETTLE_TIME)
-
-    numbers = [[number for number, _ in proxy.received] for proxy in proxies]
-    delays = sorted(delay * 1000 for proxy in proxies for _, delay in proxy.received)
-    in_order = all(received == list(range(MESSAGES)) for received in numbers)
-    check("all messages arrive in order", in_order, f"{len(delays)}/{PROXIES * MESSAGES}")
-    check("no proxy gets a foreign message", not any(proxy.foreign for proxy in proxies))
-    if delays:
-        p50, p99 = delays[len(delays) // 2], delays[int(len(delays) * 0.99)]
-        print(f"info {len(delays) / elapsed:.0f} messages/s, p50 {p50:.1f} ms, p99 {p99:.1f} ms")
-        print(f"info daemon CPU {cpu / elapsed * 100:.0f}% of a core")
-
-
-async def check_access(password, target):
-    codes = await asyncio.gather(*(Proxy("wrong", i % 2 == 0).connect() for i in range(20)))
-    check("wrong passwords are refused", set(codes) == {BAD_LOGIN})
-
-    count = len(target.received)
-    intruder = Proxy(password)
-    await intruder.join()
-    intruder.publish(target.request_topic, b"0 0")
-    await asyncio.sleep(SETTLE_TIME)
-    check("foreign publish is blocked", intruder.closed and len(target.received) == count)
-
-
-async def check_node_crash(daemon, node_id):
-    daemon.cli("stop", node_id)
+async def check_node_crash(daemon):
+    daemon.cli("stop", daemon.nodes("running")[0])
     os.kill(daemon.node_pids()[0], signal.SIGKILL)
     await asyncio.sleep(SETTLE_TIME)
     check("a crash affects only its node", daemon.counts() == (NODES - 2, 1, 1))
@@ -278,59 +195,46 @@ async def check_node_crash(daemon, node_id):
     check("a crashed node starts again", daemon.counts() == (NODES - 1, 1, 0))
 
 
-async def check_keepalive(proxies):
-    for _ in range(PINGS):
-        for proxy in proxies:
-            proxy.send(packet(PINGREQ))
-        await asyncio.sleep(PING_INTERVAL)
-    alive = all(not proxy.closed and proxy.pongs == PINGS for proxy in proxies)
-    check(f"proxies stay connected for {PINGS * PING_INTERVAL} s", alive)
-
-
-async def check_restart(daemon, password, proxies):
+async def check_restart(daemon, env):
     pids = daemon.node_pids()
     check("shutdown", await daemon.shutdown())
     await asyncio.sleep(SETTLE_TIME)
     check("no node is left behind", not any(Path(f"/proc/{pid}").exists() for pid in pids))
-    check("proxies are disconnected", all(proxy.closed for proxy in proxies))
 
+    daemon.env = env
     daemon.start()
-    check("restart runs the enabled nodes", daemon.counts() == (NODES - 1, 1, 0))
-    await join_proxies(password, [proxy.id for proxy in proxies])
+    off = await daemon.logged("MQTT_BROKER is not set", NODES - 1)
+    running = daemon.counts() == (NODES - 1, 1, 0)
+    check("restart runs the enabled nodes, without a broker", off and running)
     check("second shutdown", await daemon.shutdown())
 
 
-async def run(daemon):
-    daemon.cli("init")
-    daemon.start()
-    password = daemon.password()
-    node_ids = check_nodes(daemon)
-    proxies = await join_proxies(password, [None] * PROXIES)
-    await check_messages(daemon, proxies)
-    await check_access(password, proxies[0])
-    await check_node_crash(daemon, node_ids[0])
-    await check_keepalive(proxies)
-
-    nodes = [memory_mb(pid) for pid in daemon.node_pids()]
-    print(f"info memory: daemon {memory_mb(daemon.process.pid):.0f} MB", end=", ")
-    print(f"{len(nodes)} nodes {sum(nodes):.0f} MB")
-    await check_restart(daemon, password, proxies)
+async def run(folder):
+    env = {name: value for name, value in os.environ.items() if name != "MQTT_BROKER"}
+    broker = Broker()
+    port = await broker.start()
+    daemon = Daemon(folder, env | {"MQTT_BROKER": f"127.0.0.1:{port}"})
+    try:
+        daemon.cli("init")
+        daemon.start()
+        check_nodes(daemon)
+        await check_node_link(daemon, broker)
+        await check_node_crash(daemon)
+        nodes = [memory_mb(pid) for pid in daemon.node_pids()]
+        print(f"info memory: daemon {memory_mb(daemon.process.pid):.0f} MB", end=", ")
+        print(f"{len(nodes)} nodes {sum(nodes):.0f} MB")
+        await check_restart(daemon, env)
+    finally:
+        daemon.kill()
 
 
 def main():
     if not HOSTD.exists():
         sys.exit("run `make build` first")
-    for port in (MQTT_PORT, MQTT_WS_PORT):
-        with socket.socket() as probe:
-            if probe.connect_ex(("127.0.0.1", port)) == 0:
-                sys.exit(f"port {port} is in use; stop the running daemon first")
-
+    if subprocess.run([HOSTD, "health"], capture_output=True, text=True).stdout.strip() == "ok":
+        sys.exit("stop the running daemon first")
     with tempfile.TemporaryDirectory() as folder:
-        daemon = Daemon(Path(folder))
-        try:
-            asyncio.run(asyncio.wait_for(run(daemon), TEST_TIMEOUT))
-        finally:
-            daemon.kill()
+        asyncio.run(asyncio.wait_for(run(Path(folder)), TEST_TIMEOUT))
     print("FAILED" if failures else "PASSED")
     sys.exit(bool(failures))
 

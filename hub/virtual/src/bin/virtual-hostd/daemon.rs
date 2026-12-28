@@ -1,18 +1,13 @@
-use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use hub::transport::mqtt;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::Notify;
 
-use crate::broker::{Broker, MqttConf};
 use crate::service::NodeService;
 use crate::store::init_store;
 use crate::{DB_FILE, SOCKET_PATH, cli};
-
-const MQTT_WS_PORT: u16 = 8083;
 
 pub async fn run(data_dir: &Path) -> hub::Result<()> {
     if !data_dir.join(DB_FILE).exists() {
@@ -20,20 +15,12 @@ pub async fn run(data_dir: &Path) -> hub::Result<()> {
     }
     let mut nodes = NodeService::new(init_store(data_dir)?);
 
-    let broker = Broker::bind(
-        SocketAddr::from((Ipv4Addr::UNSPECIFIED, mqtt::PORT)),
-        SocketAddr::from((Ipv4Addr::UNSPECIFIED, MQTT_WS_PORT)),
-        MqttConf::read(data_dir)?,
-    )
-    .await?;
-
     let _ = std::fs::remove_file(SOCKET_PATH);
     let listener = UnixListener::bind(SOCKET_PATH)?;
 
     nodes.start_enabled()?;
     let shutdown = Arc::new(Notify::new());
     tokio::select! {
-        result = broker.run() => result,
         result = serve_commands(listener, nodes, shutdown.clone()) => result,
         () = shutdown.notified() => Ok(()),
     }

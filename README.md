@@ -5,8 +5,8 @@ the hub that provisions and controls MEO devices. `meo-edge` serves a Unix-socke
 embedded MQTT broker, and talks to devices over BLE and MQTT.
 
 The repo also holds the virtual hub, a hub without hardware of its own. `virtual-hostd` runs many of
-them on one machine, each as a `virtual-node` process. It is at an early stage: nodes start and stop,
-but do not manage devices yet.
+them on one machine, each as a `virtual-node` process. It is at an early stage: nodes start and stop
+and see their radio proxies, but do not manage devices yet.
 
 *Note: This project is created for fun purposes and for the owners to learn about IoT platform, edge
 computing, and service management, not intended for commercial use.*

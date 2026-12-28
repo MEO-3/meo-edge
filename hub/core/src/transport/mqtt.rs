@@ -11,7 +11,7 @@ pub const PORT: u16 = 1883;
 
 /// The hub's side of an MQTT broker; each environment provides its own.
 pub trait Mqtt: Send + Sync {
-    /// Publishes `message` at most once; an error if no client is subscribed to its topic.
+    /// Publishes `message` at most once; an error if it is known not to reach any client.
     fn publish(&self, message: Message) -> BoxFuture<'_, Result<()>>;
 
     /// Every message clients publish from now on.

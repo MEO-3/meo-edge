@@ -41,6 +41,20 @@ An id can be shortened to its first characters, at least 4.
 
 Nodes stop when the daemon stops, and the ones that were not stopped by hand start again with it.
 
+## MQTT broker
+
+Nodes reach their radio proxies through an MQTT broker that runs separately. Give the daemon its
+address when starting it:
+
+```bash
+MQTT_BROKER=192.0.2.10:1883 ./target/debug/virtual-hostd
+```
+
+Without `MQTT_BROKER`, nodes run without MQTT. Nodes do not support TLS or a login yet, so use a
+broker on a trusted network. The topics are in `specs__radio_proxy.md` in the `meo` repo.
+
+A node logs when one of its proxies goes online or offline.
+
 ## Files
 
 | Path | Holds |
