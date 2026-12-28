@@ -1,0 +1,77 @@
+name: meo-broker
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2.1.4-alpine
+    restart: unless-stopped
+    user: "1000:1000"
+    ports:
+      - "127.0.0.1:${MQTT_PORT:-8883}:8883"
+      - "127.0.0.1:9883:9883"
+    volumes:
+      - ./mosquitto:/mosquitto/config:ro
+      - ./certs/ca.crt:/certs/ca.crt:ro
+      - ./certs/server.crt:/certs/server.crt:ro
+      - ./secrets/server.key:/certs/server.key:ro
+      - ./secrets/dashboard-users:/secrets/dashboard-users:ro
+      - ./data/mosquitto:/mosquitto/data
+
+  step-ca:
+    image: smallstep/step-ca:0.31.0
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:9000:9000"
+    volumes:
+      - ./data/step-ca:/home/step
+      - ./step-ca:/templates:ro
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: step_ca
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run setup.sh}
+      POSTGRES_DB: step_ca
+      READONLY_PASSWORD: ${READONLY_PASSWORD:?run setup.sh}
+    volumes:
+      - ./postgres:/docker-entrypoint-initdb.d:ro
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "step_ca"]
+      interval: 2s
+      retries: 30
+
+  stepca-web:
+    build: https://github.com/damhau/stepca-web.git#0271e4b0f90f5a9fc6e50b7864f460bb651c281d
+    image: stepca-web:0271e4b
+    restart: unless-stopped
+    depends_on: [postgres, step-ca]
+    ports:
+      - "127.0.0.1:5000:5000"
+    environment:
+      SECRET_KEY: ${WEB_SECRET_KEY:?run setup.sh}
+      SESSION_COOKIE_SECURE: ${WEB_HTTPS:-true}
+      DATABASE_HOST: postgres
+      DATABASE_USER: stepca_web
+      DATABASE_PASSWORD: ${READONLY_PASSWORD:?run setup.sh}
+      DATABASE_NAME: step_ca
+      CA_URL: https://step-ca:9000
+      CA_ROOT: /run/ca.crt
+      CA_DISPLAY_NAME: MEO CA
+      CA_ADMIN_PROVISIONER_NAME: stepca-web
+      CA_ADMIN_SUBJECT: stepca-web
+      CA_ADMIN_PASSWORD_FILE: /run/secrets/web-provisioner
+      AUTH_BACKEND: local
+      LOCAL_USERS_FILE: /run/secrets/web-users.json
+    volumes:
+      - ./certs/ca.crt:/run/ca.crt:ro
+      - ./secrets/web-provisioner:/run/secrets/web-provisioner:ro
+      - ./secrets/web-users.json:/run/secrets/web-users.json:ro
+      - stepca-web:/data
+
+volumes:
+  postgres:
+  stepca-web:
