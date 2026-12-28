@@ -16,7 +16,8 @@ After `make build`, set up the data folder once and start the daemon:
 
 ## Commands
 
-Run these from another terminal while the daemon is running. `init` and `version` work without it.
+Run these from another terminal while the daemon is running. `init`, `version` and
+`help` work without it.
 
 | Command | Does |
 |---------|------|
@@ -28,6 +29,7 @@ Run these from another terminal while the daemon is running. `init` and `version
 | `virtual-hostd shutdown` | Stops the daemon and its nodes |
 | `virtual-hostd health` | Prints `ok` if the daemon is running |
 | `virtual-hostd version` | Prints the version |
+| `virtual-hostd help` | Lists the commands; also `--help` and `-h` |
 
 An id can be shortened to its first characters, at least 4.
 
