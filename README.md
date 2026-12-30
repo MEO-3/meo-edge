@@ -10,6 +10,7 @@ The hub is open source and works without the MEO cloud.
 
 - [Build and run](#build-and-run)
 - [Docs](#docs)
+- [License](#license)
 
 ## Build and run
 
@@ -27,3 +28,7 @@ Host builds need the libdbus development package (`dbus-devel` / `libdbus-1-dev`
 - [MEO specs](https://github.com/MEO-3/meo/tree/main/docs/json) — device, property, action and MQTT specs (in the `meo` repo)
 - [AGENTS.md](AGENTS.md) — project layout, commands, conventions
 - [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) — how to contribute
+
+## License
+
+[Apache-2.0](LICENSE)

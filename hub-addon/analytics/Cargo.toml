@@ -2,6 +2,7 @@
 name = "hub-addon-analytics"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 hub.workspace = true
