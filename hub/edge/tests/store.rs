@@ -44,7 +44,7 @@ async fn keeps_a_device_that_has_no_model_yet() {
     let db = Sqlite::open(&path).unwrap();
     let device = serde_json::json!({
         "elmId": 1, "name": null, "desc": null, "source": "zigbee", "transportType": 3,
-        "macAddr": "a4c1380000000001", "model": null, "fwVersion": "0.0.0", "props": [], "acts": []
+        "macAddr": "a4c1380000000001", "manufacturer": "test", "model": null, "fwVersion": "0.0.0", "props": [], "acts": []
     });
     db.upsert(serde_json::from_value(device.clone()).unwrap())
         .await

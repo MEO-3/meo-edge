@@ -185,6 +185,7 @@ impl Setup {
             transport_type: DeviceTransport::Zigbee,
             info: DeviceInfo {
                 mac_addr: Some(ADDR.into()),
+                manufacturer: Some("_TZ3000_xabckq1v".into()),
                 model: Some("TS004F".into()),
                 fw_version: "0.0.0".into(),
                 props: vec![DeviceProp::BUTTON; 4],

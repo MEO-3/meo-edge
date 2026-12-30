@@ -12,7 +12,8 @@ the gateway plus the services on it. Cargo workspace (edition 2024, tokio).
   - `HubContext` — what an environment provides to the addons and integrations it builds (hub info,
     device service, optional BLE and MQTT, …).
   - `entity` — hub domain types and their enums (`entity/enums`).
-  - `service` — domain logic (`DeviceService`, which also sends `DeviceEvent`s, `AddonService`, `IntegrationService`).
+  - `service` — domain logic (`DeviceService`, `AddonService`, `IntegrationService`). `DeviceService`
+    also announces what happens to the devices, as `DeviceEvent`s.
   - `persistence` — `Persistence` trait; each environment implements it.
   - `transport` — device link traits and types (BLE, MQTT, serial, …); each environment
     implements them. Generic, knows nothing about MEO.

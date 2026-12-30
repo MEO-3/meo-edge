@@ -72,6 +72,7 @@ fn setup(replies: &'static [(&'static str, &'static str)]) -> (Controller, Arc<F
         transport_type: DeviceTransport::Lan,
         info: DeviceInfo {
             mac_addr: Some("AA:BB:0C:dd:EE:01".into()),
+            manufacturer: None,
             model: Some("test".into()),
             fw_version: "1.0.0".into(),
             props: Vec::new(),

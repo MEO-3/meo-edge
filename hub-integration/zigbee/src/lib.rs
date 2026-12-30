@@ -1,9 +1,13 @@
+mod devices;
 mod error;
 mod integration;
-mod manager;
-mod model;
+mod mapping;
+mod notifier;
+mod product;
+mod protocol;
+mod provision;
 mod proxy;
-mod zcl;
+mod vendor;
 
 pub use error::{Error, Result};
 pub use integration::Zigbee;

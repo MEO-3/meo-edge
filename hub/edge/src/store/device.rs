@@ -17,6 +17,7 @@ macro_rules! create_sql {
             source         TEXT NOT NULL,
             transport_type INTEGER NOT NULL,
             mac_addr       TEXT,
+            manufacturer   TEXT,
             model          TEXT,
             fw_version     TEXT NOT NULL,
             props          TEXT NOT NULL,
@@ -26,8 +27,8 @@ macro_rules! create_sql {
     };
 }
 
-const SELECT_ALL: &str = "SELECT elm_id, name, desc, source, transport_type, mac_addr, model, \
-                          fw_version, props, acts FROM devices";
+const SELECT_ALL: &str = "SELECT elm_id, name, desc, source, transport_type, mac_addr, \
+                          manufacturer, model, fw_version, props, acts FROM devices";
 
 impl StoreTable for Row {
     fn table_name() -> &'static str {
@@ -39,7 +40,7 @@ impl StoreTable for Row {
     }
 
     fn table_version() -> &'static str {
-        "3"
+        "4"
     }
 
     fn migration_sql() -> &'static str {
@@ -55,17 +56,18 @@ impl StoreTable for Row {
     }
 
     fn upsert_sql() -> &'static str {
-        "INSERT INTO devices (elm_id, name, desc, source, transport_type, mac_addr, model, \
-         fw_version, props, acts) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
+        "INSERT INTO devices (elm_id, name, desc, source, transport_type, mac_addr, \
+         manufacturer, model, fw_version, props, acts) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) \
          ON CONFLICT(elm_id) DO UPDATE SET name = excluded.name, desc = excluded.desc, \
          source = excluded.source, transport_type = excluded.transport_type, \
-         mac_addr = excluded.mac_addr, model = excluded.model, \
+         mac_addr = excluded.mac_addr, manufacturer = excluded.manufacturer, model = excluded.model, \
          fw_version = excluded.fw_version, props = excluded.props, acts = excluded.acts"
     }
 
     fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
-        let props: String = row.get(8)?;
-        let acts: String = row.get(9)?;
+        let props: String = row.get(9)?;
+        let acts: String = row.get(10)?;
         let source: String = row.get(3)?;
         let transport_type: i64 = row.get(4)?;
         Ok(Self(Device {
@@ -76,13 +78,14 @@ impl StoreTable for Row {
             transport_type: from_json(4, Type::Integer, transport_type.into())?,
             info: DeviceInfo {
                 mac_addr: row.get(5)?,
-                model: row.get(6)?,
-                fw_version: row.get(7)?,
+                manufacturer: row.get(6)?,
+                model: row.get(7)?,
+                fw_version: row.get(8)?,
                 props: serde_json::from_str(&props).map_err(|e| {
-                    rusqlite::Error::FromSqlConversionFailure(8, Type::Text, Box::new(e))
+                    rusqlite::Error::FromSqlConversionFailure(9, Type::Text, Box::new(e))
                 })?,
                 acts: serde_json::from_str(&acts).map_err(|e| {
-                    rusqlite::Error::FromSqlConversionFailure(9, Type::Text, Box::new(e))
+                    rusqlite::Error::FromSqlConversionFailure(10, Type::Text, Box::new(e))
                 })?,
             },
         }))
@@ -99,6 +102,11 @@ impl StoreTable for Row {
             device
                 .info
                 .mac_addr
+                .clone()
+                .map_or(Value::Null, Value::Text),
+            device
+                .info
+                .manufacturer
                 .clone()
                 .map_or(Value::Null, Value::Text),
             device.info.model.clone().map_or(Value::Null, Value::Text),

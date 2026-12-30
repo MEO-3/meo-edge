@@ -36,6 +36,11 @@ pub struct Reply {
     pub error: Option<u8>,
 }
 
+pub enum Event {
+    State(State),
+    Notification(Notification),
+}
+
 #[derive(Deserialize)]
 pub struct State {
     pub online: bool,
