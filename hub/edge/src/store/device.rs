@@ -5,12 +5,13 @@ use rusqlite::types::{Type, Value};
 /// A [`Device`] as a row of the `devices` table.
 pub struct Row(pub Device);
 
-// Version 1 stored caps, which have no props or acts equivalent; those devices re-provision.
+// One migration serves all older versions, and version 1 stored caps, which have no props or acts
+// equivalent; those devices re-provision.
 macro_rules! create_sql {
     () => {
         r"
         CREATE TABLE IF NOT EXISTS devices (
-            dev_id         TEXT PRIMARY KEY,
+            elm_id         INTEGER PRIMARY KEY,
             name           TEXT,
             desc           TEXT,
             source         TEXT NOT NULL,
@@ -25,7 +26,7 @@ macro_rules! create_sql {
     };
 }
 
-const SELECT_ALL: &str = "SELECT dev_id, name, desc, source, transport_type, mac_addr, model, \
+const SELECT_ALL: &str = "SELECT elm_id, name, desc, source, transport_type, mac_addr, model, \
                           fw_version, props, acts FROM devices";
 
 impl StoreTable for Row {
@@ -38,7 +39,7 @@ impl StoreTable for Row {
     }
 
     fn table_version() -> &'static str {
-        "2"
+        "3"
     }
 
     fn migration_sql() -> &'static str {
@@ -54,24 +55,21 @@ impl StoreTable for Row {
     }
 
     fn upsert_sql() -> &'static str {
-        "INSERT INTO devices (dev_id, name, desc, source, transport_type, mac_addr, model, \
+        "INSERT INTO devices (elm_id, name, desc, source, transport_type, mac_addr, model, \
          fw_version, props, acts) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
-         ON CONFLICT(dev_id) DO UPDATE SET name = excluded.name, desc = excluded.desc, \
+         ON CONFLICT(elm_id) DO UPDATE SET name = excluded.name, desc = excluded.desc, \
          source = excluded.source, transport_type = excluded.transport_type, \
          mac_addr = excluded.mac_addr, model = excluded.model, \
          fw_version = excluded.fw_version, props = excluded.props, acts = excluded.acts"
     }
 
     fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
-        let dev_id: String = row.get(0)?;
         let props: String = row.get(8)?;
         let acts: String = row.get(9)?;
         let source: String = row.get(3)?;
         let transport_type: i64 = row.get(4)?;
         Ok(Self(Device {
-            dev_id: dev_id.parse().map_err(|e| {
-                rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(e))
-            })?,
+            elm_id: row.get(0)?,
             name: row.get(1)?,
             desc: row.get(2)?,
             source: from_json(3, Type::Text, source.into())?,
@@ -93,7 +91,7 @@ impl StoreTable for Row {
     fn upsert_params(&self) -> Vec<Value> {
         let device = &self.0;
         vec![
-            Value::Text(device.dev_id.to_string()),
+            Value::Integer(device.elm_id.into()),
             device.name.clone().map_or(Value::Null, Value::Text),
             device.desc.clone().map_or(Value::Null, Value::Text),
             source_value(device.source),

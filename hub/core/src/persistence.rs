@@ -1,5 +1,4 @@
 use futures_util::future::BoxFuture;
-use uuid::Uuid;
 
 use crate::Result;
 use crate::entity::Device;
@@ -8,11 +7,14 @@ use crate::entity::Device;
 pub trait Persistence: Send + Sync {
     fn list(&self) -> BoxFuture<'_, Result<Vec<Device>>>;
 
-    fn get(&self, dev_id: Uuid) -> BoxFuture<'_, Result<Option<Device>>>;
+    fn get(&self, elm_id: u16) -> BoxFuture<'_, Result<Option<Device>>>;
+
+    /// Returns an id for a new device, and never the same one again.
+    fn next_elm_id(&self) -> BoxFuture<'_, Result<u16>>;
 
     /// Adds or updates a device.
     fn upsert(&self, device: Device) -> BoxFuture<'_, Result<()>>;
 
     /// Removes a device; removing an unknown device is not an error.
-    fn remove(&self, dev_id: Uuid) -> BoxFuture<'_, Result<()>>;
+    fn remove(&self, elm_id: u16) -> BoxFuture<'_, Result<()>>;
 }

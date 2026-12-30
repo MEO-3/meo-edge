@@ -8,7 +8,6 @@ use hub::transport::mqtt::types::Message;
 use hub::{Persistence, Result};
 use hub_integration_meo::Controller;
 use tokio::sync::broadcast;
-use uuid::Uuid;
 
 /// Storage holding one device.
 struct OneDevice(Device);
@@ -18,21 +17,25 @@ impl Persistence for OneDevice {
         unimplemented!()
     }
 
-    fn get(&self, dev_id: Uuid) -> BoxFuture<'_, Result<Option<Device>>> {
-        let device = (dev_id == self.0.dev_id).then(|| self.0.clone());
+    fn get(&self, elm_id: u16) -> BoxFuture<'_, Result<Option<Device>>> {
+        let device = (elm_id == self.0.elm_id).then(|| self.0.clone());
         Box::pin(async { Ok(device) })
+    }
+
+    fn next_elm_id(&self) -> BoxFuture<'_, Result<u16>> {
+        unimplemented!()
     }
 
     fn upsert(&self, _: Device) -> BoxFuture<'_, Result<()>> {
         unimplemented!()
     }
 
-    fn remove(&self, _: Uuid) -> BoxFuture<'_, Result<()>> {
+    fn remove(&self, _: u16) -> BoxFuture<'_, Result<()>> {
         unimplemented!()
     }
 }
 
-const DEV_ID: Uuid = uuid::uuid!("3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b");
+const ELM_ID: u16 = 7;
 
 /// A broker that records requests and answers each with `replies`.
 struct FakeBroker {
@@ -59,10 +62,10 @@ impl Mqtt for FakeBroker {
     }
 }
 
-/// A controller for one device with id [`DEV_ID`]; its first request has `seq` 0.
+/// A controller for one device with id [`ELM_ID`]; its first request has `seq` 0.
 fn setup(replies: &'static [(&'static str, &'static str)]) -> (Controller, Arc<FakeBroker>) {
     let device = Device {
-        dev_id: DEV_ID,
+        elm_id: ELM_ID,
         name: None,
         desc: None,
         source: DeviceSource::Native,
@@ -87,15 +90,12 @@ fn setup(replies: &'static [(&'static str, &'static str)]) -> (Controller, Arc<F
 
 #[tokio::test]
 async fn write_request_matches_the_spec() {
-    let (controller, broker) = setup(&[(
-        "meo/v1/device/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/res",
-        r#"{"seq":0,"ok":true,"value":1}"#,
-    )]);
-    assert_eq!(controller.write(DEV_ID, 0, 1).await.unwrap(), 1);
+    let (controller, broker) = setup(&[("meo/v1/elm/7/res", r#"{"seq":0,"ok":true,"value":1}"#)]);
+    assert_eq!(controller.write(ELM_ID, 0, 1).await.unwrap(), 1);
     assert_eq!(
         *broker.requests.lock().unwrap(),
         [(
-            "meo/v1/device/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/req".to_string(),
+            "meo/v1/elm/7/req".to_string(),
             r#"{"seq":0,"op":2,"prop":0,"value":1}"#.to_string()
         )]
     );
@@ -104,29 +104,17 @@ async fn write_request_matches_the_spec() {
 #[tokio::test]
 async fn takes_only_its_own_reply() {
     let (controller, _) = setup(&[
-        ("meo/v1/device/ccdd/res", r#"{"seq":0,"ok":true,"value":1}"#),
-        (
-            "meo/v1/device/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/res",
-            r#"{"seq":9,"ok":true,"value":2}"#,
-        ),
-        (
-            "meo/v1/device/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/res",
-            "not json",
-        ),
-        (
-            "meo/v1/device/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/res",
-            r#"{"seq":0,"ok":true,"value":3}"#,
-        ),
+        ("meo/v1/elm/8/res", r#"{"seq":0,"ok":true,"value":1}"#),
+        ("meo/v1/elm/7/res", r#"{"seq":9,"ok":true,"value":2}"#),
+        ("meo/v1/elm/7/res", "not json"),
+        ("meo/v1/elm/7/res", r#"{"seq":0,"ok":true,"value":3}"#),
     ]);
-    assert_eq!(controller.read(DEV_ID, 0).await.unwrap(), 3);
+    assert_eq!(controller.read(ELM_ID, 0).await.unwrap(), 3);
 }
 
 #[tokio::test]
 async fn device_error_is_returned() {
-    let (controller, _) = setup(&[(
-        "meo/v1/device/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/res",
-        r#"{"seq":0,"ok":false,"error":4}"#,
-    )]);
-    let error = controller.read(DEV_ID, 0).await.unwrap_err();
+    let (controller, _) = setup(&[("meo/v1/elm/7/res", r#"{"seq":0,"ok":false,"error":4}"#)]);
+    let error = controller.read(ELM_ID, 0).await.unwrap_err();
     assert_eq!(error.to_string(), "prop does not support this operation");
 }

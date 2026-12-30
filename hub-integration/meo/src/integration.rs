@@ -79,21 +79,21 @@ impl Addon for Meo {
                 }
                 "read" => {
                     let input: ReadInput = serde_json::from_value(input)?;
-                    let value = self.controller.read(input.dev_id, input.prop).await?;
+                    let value = self.controller.read(input.elm_id, input.prop).await?;
                     json!({ "value": value })
                 }
                 "write" => {
                     let input: WriteInput = serde_json::from_value(input)?;
                     let value = self
                         .controller
-                        .write(input.dev_id, input.prop, input.value)
+                        .write(input.elm_id, input.prop, input.value)
                         .await?;
                     json!({ "value": value })
                 }
                 "invoke" => {
                     let input: InvokeInput = serde_json::from_value(input)?;
                     self.controller
-                        .invoke(input.dev_id, input.act, input.value)
+                        .invoke(input.elm_id, input.act, input.value)
                         .await?;
                     Value::Null
                 }

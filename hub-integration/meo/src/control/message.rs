@@ -2,7 +2,6 @@
 
 use serde::{Deserialize, Serialize};
 use serde_repr::Serialize_repr;
-use uuid::Uuid;
 
 #[derive(Clone, Copy, Serialize_repr)]
 #[repr(u8)]
@@ -32,12 +31,12 @@ pub struct Response {
     pub error: Option<u8>,
 }
 
-pub fn request_topic(dev_id: Uuid) -> String {
-    format!("meo/v1/device/{dev_id}/req")
+pub fn request_topic(elm_id: u16) -> String {
+    format!("meo/v1/elm/{elm_id}/req")
 }
 
-pub fn response_topic(dev_id: Uuid) -> String {
-    format!("meo/v1/device/{dev_id}/res")
+pub fn response_topic(elm_id: u16) -> String {
+    format!("meo/v1/elm/{elm_id}/res")
 }
 
 /// What a device's error code means.

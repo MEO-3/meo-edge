@@ -1,7 +1,6 @@
 //! JSON inputs of the integration's actions.
 
 use serde::Deserialize;
-use uuid::Uuid;
 
 use crate::entity::ProvisionMethod;
 use crate::provision::WifiCredentials;
@@ -23,14 +22,14 @@ pub struct SessionInput {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReadInput {
-    pub dev_id: Uuid,
+    pub elm_id: u16,
     pub prop: u8,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WriteInput {
-    pub dev_id: Uuid,
+    pub elm_id: u16,
     pub prop: u8,
     pub value: i16,
 }
@@ -38,7 +37,7 @@ pub struct WriteInput {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InvokeInput {
-    pub dev_id: Uuid,
+    pub elm_id: u16,
     pub act: u8,
     pub value: Option<i16>,
 }

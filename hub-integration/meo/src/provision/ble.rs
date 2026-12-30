@@ -16,7 +16,8 @@ use crate::provision::WifiCredentials;
 
 // GATT contract of the MEO firmware's provisioning service.
 const SERVICE: Uuid = uuid!("7f5a0000-0f23-4b6a-9f5e-3c2a9f7e0100");
-const NETWORK_CONFIG: Characteristic = characteristic(uuid!("7f5a0002-0f23-4b6a-9f5e-3c2a9f7e0100"));
+const NETWORK_CONFIG: Characteristic =
+    characteristic(uuid!("7f5a0002-0f23-4b6a-9f5e-3c2a9f7e0100"));
 const STATUS: Characteristic = characteristic(uuid!("7f5a0003-0f23-4b6a-9f5e-3c2a9f7e0100"));
 const CAPABILITIES: Characteristic = characteristic(uuid!("7f5a0004-0f23-4b6a-9f5e-3c2a9f7e0100"));
 
@@ -34,7 +35,7 @@ const STATUS_POLL: Duration = Duration::from_millis(500);
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct NetworkConfig<'a> {
-    dev_id: Uuid,
+    elm_id: u16,
     ssid: &'a str,
     password: &'a str,
     broker_host: String,
@@ -55,11 +56,12 @@ pub async fn scan(central: &dyn Ble) -> Result<Vec<BleDevice>> {
     central.scan(params).await
 }
 
-/// Reads the device's info, sends it a new id, the Wi-Fi `credentials` and `broker`, and waits until
+/// Reads the device's info, sends it `elm_id`, the Wi-Fi `credentials` and `broker`, and waits until
 /// it joins. The returned device is not saved yet.
 pub async fn provision(
     central: &dyn Ble,
     addr: &str,
+    elm_id: u16,
     credentials: &WifiCredentials,
     broker: IpAddr,
     progress: &(dyn Fn(ProvisionStatus) + Sync),
@@ -67,7 +69,7 @@ pub async fn provision(
     progress(ProvisionStatus::Connecting);
     central.connect(addr).await?;
 
-    let result = join(central, addr, credentials, broker, progress).await;
+    let result = join(central, addr, elm_id, credentials, broker, progress).await;
 
     // Disconnect whether or not the steps succeeded, so the device can be retried.
     if let Err(error) = central.disconnect(addr).await {
@@ -79,6 +81,7 @@ pub async fn provision(
 async fn join(
     central: &dyn Ble,
     addr: &str,
+    elm_id: u16,
     credentials: &WifiCredentials,
     broker: IpAddr,
     progress: &(dyn Fn(ProvisionStatus) + Sync),
@@ -86,7 +89,7 @@ async fn join(
     progress(ProvisionStatus::ReadingInfo);
     let info: DeviceInfo = serde_json::from_slice(&central.read(addr, CAPABILITIES).await?)?;
     let device = Device {
-        dev_id: Uuid::new_v4(),
+        elm_id,
         name: None,
         desc: None,
         source: DeviceSource::Native,
@@ -96,7 +99,7 @@ async fn join(
 
     progress(ProvisionStatus::JoiningNetwork);
     let config = NetworkConfig {
-        dev_id: device.dev_id,
+        elm_id,
         ssid: &credentials.ssid,
         password: &credentials.password,
         broker_host: broker.to_string(),

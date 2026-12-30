@@ -1,12 +1,11 @@
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 use super::{DeviceInfo, DeviceSource, DeviceTransport};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Device {
-    pub dev_id: Uuid,
+    pub elm_id: u16,
     pub name: Option<String>,
     pub desc: Option<String>,
     pub source: DeviceSource,

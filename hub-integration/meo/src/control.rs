@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use tokio::sync::broadcast::error::RecvError;
-use uuid::Uuid;
 
 use hub::entity::DeviceSource;
 use hub::service::DeviceService;
@@ -40,8 +39,8 @@ impl Controller {
     /// # Errors
     ///
     /// Returns an error if the device is unknown, offline, does not reply, or rejects the request.
-    pub async fn read(&self, dev_id: Uuid, prop: u8) -> Result<i16> {
-        let value = self.send(dev_id, Op::Read, Some(prop), None, None).await?;
+    pub async fn read(&self, elm_id: u16, prop: u8) -> Result<i16> {
+        let value = self.send(elm_id, Op::Read, Some(prop), None, None).await?;
         value.ok_or_else(|| "device replied without a value".into())
     }
 
@@ -50,9 +49,9 @@ impl Controller {
     /// # Errors
     ///
     /// Returns an error if the device is unknown, offline, does not reply, or rejects the request.
-    pub async fn write(&self, dev_id: Uuid, prop: u8, value: i16) -> Result<i16> {
+    pub async fn write(&self, elm_id: u16, prop: u8, value: i16) -> Result<i16> {
         let value = self
-            .send(dev_id, Op::Write, Some(prop), None, Some(value))
+            .send(elm_id, Op::Write, Some(prop), None, Some(value))
             .await?;
         value.ok_or_else(|| "device replied without a value".into())
     }
@@ -62,15 +61,15 @@ impl Controller {
     /// # Errors
     ///
     /// Returns an error if the device is unknown, offline, does not reply, or rejects the request.
-    pub async fn invoke(&self, dev_id: Uuid, act: u8, value: Option<i16>) -> Result<()> {
-        self.send(dev_id, Op::Invoke, None, Some(act), value)
+    pub async fn invoke(&self, elm_id: u16, act: u8, value: Option<i16>) -> Result<()> {
+        self.send(elm_id, Op::Invoke, None, Some(act), value)
             .await?;
         Ok(())
     }
 
     async fn send(
         &self,
-        dev_id: Uuid,
+        elm_id: u16,
         op: Op,
         prop: Option<u8>,
         act: Option<u8>,
@@ -82,11 +81,11 @@ impl Controller {
             .ok_or("MQTT is not available on this hub")?;
         let device = self
             .devices
-            .get(dev_id)
+            .get(elm_id)
             .await?
-            .ok_or_else(|| format!("no device {dev_id}"))?;
+            .ok_or_else(|| format!("no device {elm_id}"))?;
         if device.source != DeviceSource::Native {
-            return Err(format!("device {dev_id} is not a MEO device").into());
+            return Err(format!("device {elm_id} is not a MEO device").into());
         }
         let request = Request {
             seq: self.seq.fetch_add(1, Ordering::Relaxed),
@@ -95,20 +94,20 @@ impl Controller {
             act,
             value,
         };
-        exchange(mqtt, dev_id, &request).await
+        exchange(mqtt, elm_id, &request).await
     }
 }
 
-async fn exchange(mqtt: &dyn Mqtt, dev_id: Uuid, request: &Request) -> Result<Option<i16>> {
+async fn exchange(mqtt: &dyn Mqtt, elm_id: u16, request: &Request) -> Result<Option<i16>> {
     // Listen before publishing, so a fast reply is not missed.
     let mut messages = mqtt.messages();
     mqtt.publish(Message {
-        topic: request_topic(dev_id),
+        topic: request_topic(elm_id),
         payload: serde_json::to_vec(request)?,
     })
     .await?;
 
-    let topic = response_topic(dev_id);
+    let topic = response_topic(elm_id);
     let reply = async {
         loop {
             let message = match messages.recv().await {

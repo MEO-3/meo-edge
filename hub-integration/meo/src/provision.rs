@@ -98,7 +98,9 @@ impl Provisioner {
             let progress = |status| self.update(addr, |session| session.status = status);
             let device = match method {
                 ProvisionMethod::Ble => {
-                    ble::provision(self.ble()?, addr, credentials, broker, &progress).await?
+                    let ble = self.ble()?;
+                    let elm_id = self.devices.next_elm_id().await?;
+                    ble::provision(ble, addr, elm_id, credentials, broker, &progress).await?
                 }
                 ProvisionMethod::Lan => {
                     return Err("LAN provisioning is not supported yet".into());
