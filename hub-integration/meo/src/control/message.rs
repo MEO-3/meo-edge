@@ -1,4 +1,4 @@
-//! Messages between the edge and a device; see `specs__device_mqtt.md` in the `meo` repo.
+//! Messages between the edge and a device; see `docs/json/mqtt/device-messages.json` in the `meo` repo.
 
 use serde::{Deserialize, Serialize};
 use serde_repr::Serialize_repr;

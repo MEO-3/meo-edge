@@ -29,7 +29,7 @@ Host builds need the libdbus development package (`dbus-devel` / `libdbus-1-dev`
 
 ## Docs
 
-- [MEO specs](https://github.com/MEO-3/meo/tree/main/docs/specs) — device, property, action and MQTT specs (in the `meo` repo)
+- [MEO specs](https://github.com/MEO-3/meo/tree/main/docs/json) — device, property, action and MQTT specs (in the `meo` repo)
 - [docs/virtual-hostd.md](docs/virtual-hostd.md) — how to run virtual hubs
 - [AGENTS.md](AGENTS.md) — project layout, commands, conventions
 - [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) — how to contribute

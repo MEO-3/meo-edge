@@ -28,7 +28,7 @@ the gateway plus the services on it. Cargo workspace (edition 2024, tokio).
 - `hub-addon/<name>` — addons, crate `hub-addon-<name>` (`analytics`, `flow`).
 
 Dependencies point one way: `hub-edge` / `hub-virtual` → integrations and addons → `hub`;
-`hub` depends on no other workspace crate. Wire formats live in the `meo` repo, `docs/specs/`.
+`hub` depends on no other workspace crate. Wire formats live in the `meo` repo, `docs/json/mqtt/`.
 
 ## Commands
 
