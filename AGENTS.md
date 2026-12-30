@@ -12,7 +12,7 @@ the gateway plus the services on it. Cargo workspace (edition 2024, tokio).
   - `HubContext` — what an environment provides to the addons and integrations it builds (hub info,
     device service, optional BLE and MQTT, …).
   - `entity` — hub domain types and their enums (`entity/enums`).
-  - `service` — domain logic (`DeviceService`, `AddonService`, `IntegrationService`).
+  - `service` — domain logic (`DeviceService`, which also sends `DeviceEvent`s, `AddonService`, `IntegrationService`).
   - `persistence` — `Persistence` trait; each environment implements it.
   - `transport` — device link traits and types (BLE, MQTT, serial, …); each environment
     implements them. Generic, knows nothing about MEO.
@@ -20,7 +20,8 @@ the gateway plus the services on it. Cargo workspace (edition 2024, tokio).
   `store` (SQLite `Persistence`), `transport` (bluer `Ble`, rmqtt `Broker`), binaries in
   `src/bin/<name>/main.rs`.
 - `hub-integration/<name>` — integrations, crate `hub-integration-<name>` (`meo`: provisioning,
-  control and wire format; `esphome`, `ha`, `rogo`, `tailscale`).
+  control and wire format; `zigbee`: devices behind radio proxies; `esphome`, `ha`, `rogo`,
+  `tailscale`).
 - `hub-addon/<name>` — addons, crate `hub-addon-<name>` (`analytics`, `flow`).
 
 Dependencies point one way: `hub-edge` → integrations and addons → `hub`;

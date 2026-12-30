@@ -37,3 +37,19 @@ async fn elm_ids_are_not_reused() {
     assert_eq!(next_elm_id, 2);
     assert_eq!(same_hub_id, hub_id);
 }
+
+#[tokio::test]
+async fn keeps_a_device_that_has_no_model_yet() {
+    let path = std::env::temp_dir().join(format!("meo-hub-{}.db", Uuid::new_v4()));
+    let db = Sqlite::open(&path).unwrap();
+    let device = serde_json::json!({
+        "elmId": 1, "name": null, "desc": null, "source": "zigbee", "transportType": 3,
+        "macAddr": "a4c1380000000001", "model": null, "fwVersion": "0.0.0", "props": [], "acts": []
+    });
+    db.upsert(serde_json::from_value(device.clone()).unwrap())
+        .await
+        .unwrap();
+    let saved = db.get(1).await.unwrap().unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(serde_json::to_value(saved).unwrap(), device);
+}

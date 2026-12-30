@@ -6,4 +6,5 @@ pub enum DeviceSource {
     Native,
     Esphome,
     Ha,
+    Zigbee,
 }

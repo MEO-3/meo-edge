@@ -17,7 +17,7 @@ macro_rules! create_sql {
             source         TEXT NOT NULL,
             transport_type INTEGER NOT NULL,
             mac_addr       TEXT,
-            model          TEXT NOT NULL,
+            model          TEXT,
             fw_version     TEXT NOT NULL,
             props          TEXT NOT NULL,
             acts           TEXT NOT NULL
@@ -101,7 +101,7 @@ impl StoreTable for Row {
                 .mac_addr
                 .clone()
                 .map_or(Value::Null, Value::Text),
-            Value::Text(device.info.model.clone()),
+            device.info.model.clone().map_or(Value::Null, Value::Text),
             Value::Text(device.info.fw_version.clone()),
             Value::Text(serde_json::to_string(&device.info.props).unwrap_or_default()),
             Value::Text(serde_json::to_string(&device.info.acts).unwrap_or_default()),

@@ -1,18 +1,41 @@
 use std::sync::Arc;
 
+use tokio::sync::broadcast;
+
 use crate::Result;
-use crate::entity::Device;
+use crate::entity::{Device, DeviceEvent};
 use crate::persistence::Persistence;
+
+const EVENT_BACKLOG: usize = 256;
 
 /// The hub's devices: the one entry point for reading and changing them.
 #[derive(Clone)]
 pub struct DeviceService {
     persistence: Arc<dyn Persistence>,
+    events: broadcast::Sender<DeviceEvent>,
 }
 
 impl DeviceService {
     pub fn new(persistence: Arc<dyn Persistence>) -> Self {
-        Self { persistence }
+        Self {
+            persistence,
+            events: broadcast::channel(EVENT_BACKLOG).0,
+        }
+    }
+
+    /// Receives the events sent after this call.
+    #[must_use]
+    pub fn events(&self) -> broadcast::Receiver<DeviceEvent> {
+        self.events.subscribe()
+    }
+
+    /// Sends a [`DeviceEvent::Notify`].
+    pub fn notify(&self, elm_id: u16, prop: u8, value: i16) {
+        self.send(DeviceEvent::Notify {
+            elm_id,
+            prop,
+            value,
+        });
     }
 
     /// # Errors
@@ -44,7 +67,9 @@ impl DeviceService {
     ///
     /// Returns an error if the device cannot be written.
     pub async fn insert(&self, device: Device) -> Result<()> {
-        self.persistence.upsert(device).await
+        self.persistence.upsert(device).await?;
+        self.send(DeviceEvent::Changed);
+        Ok(())
     }
 
     /// Removes a device; removing an unknown device is not an error.
@@ -53,6 +78,13 @@ impl DeviceService {
     ///
     /// Returns an error if the device cannot be deleted.
     pub async fn remove(&self, elm_id: u16) -> Result<()> {
-        self.persistence.remove(elm_id).await
+        self.persistence.remove(elm_id).await?;
+        self.send(DeviceEvent::Changed);
+        Ok(())
+    }
+
+    fn send(&self, event: DeviceEvent) {
+        // An error only means that there are no receivers.
+        let _ = self.events.send(event);
     }
 }

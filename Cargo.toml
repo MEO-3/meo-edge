@@ -17,6 +17,7 @@ axum = "0.8"
 rmqtt = "0.24"
 bluer = { version = "0.17.4", features = ["bluetoothd"] }
 futures-util = "0.3.32"
+hex = { version = "0.4.3", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tracing = "0.1.44"
