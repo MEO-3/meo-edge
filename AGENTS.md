@@ -1,11 +1,11 @@
-# meo-edge
+# meo-hub
 
-The MEO 3 edge service. **Gateway** = the hardware box (Raspberry Pi / Nano Pi class); **edge** =
+The MEO 3 hub, which people run on their own hardware. **Gateway** = the hardware box (Raspberry Pi / Nano Pi class); **edge** =
 the gateway plus the services on it. Cargo workspace (edition 2024, tokio).
 
 ## Layout
 
-- `hub/core` (crate `hub`) — hub core, shared by the edge and the virtual hub.
+- `hub/core` (crate `hub`) — hub core, also used by our hosted hubs, in a private repo.
   - `addon` — `Addon` trait: a manifest of actions, called with JSON input and output.
   - `integration` — `Integration` trait: an addon with a worker (`run`) that brings devices in.
   - `Hub` — a running hub: its context, addons and integrations.
@@ -19,16 +19,18 @@ the gateway plus the services on it. Cargo workspace (edition 2024, tokio).
 - `hub/edge` (crate `hub-edge`) — the hardware edge: `api` (Unix socket),
   `store` (SQLite `Persistence`), `transport` (bluer `Ble`, rmqtt `Broker`), binaries in
   `src/bin/<name>/main.rs`.
-- `hub/virtual` (crate `hub-virtual`) — the virtual hub: `api` (HTTP, MCP; stubs), binaries in
-  `src/bin/<name>/main.rs`.
-  - `virtual-hostd` — daemon and command line that runs the nodes; see `docs/virtual-hostd.md`.
-  - `virtual-node` — one virtual hub, run by `virtual-hostd`; stops when its stdin closes.
 - `hub-integration/<name>` — integrations, crate `hub-integration-<name>` (`meo`: provisioning,
   control and wire format; `esphome`, `ha`, `rogo`, `tailscale`).
 - `hub-addon/<name>` — addons, crate `hub-addon-<name>` (`analytics`, `flow`).
 
-Dependencies point one way: `hub-edge` / `hub-virtual` → integrations and addons → `hub`;
+Dependencies point one way: `hub-edge` → integrations and addons → `hub`;
 `hub` depends on no other workspace crate. Wire formats live in the `meo` repo, `docs/json/mqtt/`.
+
+## What belongs here
+
+This repo is open source. The hub must work without the MEO cloud and without an account, and must
+not depend on a private repo. Accounts, billing and hosting hubs for customers don't belong here.
+Never move a feature from here to a paid product.
 
 ## Commands
 

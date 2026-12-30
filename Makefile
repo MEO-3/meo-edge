@@ -1,4 +1,4 @@
-# Makefile for the MEO Edge.
+# Makefile for the MEO hub.
 
 TARGET ?= aarch64-unknown-linux-gnu
 CROSS  ?= cross

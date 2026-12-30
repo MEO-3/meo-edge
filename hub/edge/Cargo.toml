@@ -2,7 +2,7 @@
 name = "hub-edge"
 version.workspace = true
 edition.workspace = true
-default-run = "meo-edge"
+default-run = "meo-hub"
 
 [dependencies]
 hub.workspace = true

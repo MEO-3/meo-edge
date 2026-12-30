@@ -20,9 +20,9 @@ type Result<T> = std::result::Result<T, Error>;
 const DB_PATH: &str = if cfg!(debug_assertions) {
     "./data/meo.db"
 } else {
-    "/var/lib/meo-edge/meo.db"
+    "/var/lib/meo-hub/meo.db"
 };
-const SOCKET_PATH: &str = "/tmp/meo-edge.sock";
+const SOCKET_PATH: &str = "/tmp/meo-hub.sock";
 
 #[tokio::main]
 async fn main() -> Result<()> {
