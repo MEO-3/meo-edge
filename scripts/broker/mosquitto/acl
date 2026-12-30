@@ -1,5 +1,0 @@
-pattern readwrite meo/v1/node/%u/#
-
-# Lets the dashboard user open its pages.
-user admin
-topic read /#
